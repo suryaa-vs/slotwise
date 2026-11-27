@@ -6,6 +6,7 @@ import com.suryaa.slotwise.dto.CreateAppointmentRequest;
 import com.suryaa.slotwise.dto.RescheduleAppointmentRequest;
 import com.suryaa.slotwise.entity.*;
 import com.suryaa.slotwise.exception.*;
+import com.suryaa.slotwise.repository.AppointmentAuditRepository;
 import com.suryaa.slotwise.repository.AppointmentRepository;
 import com.suryaa.slotwise.repository.ClinicServiceRepository;
 import com.suryaa.slotwise.repository.StaffAvailabilityRepository;
@@ -25,17 +26,20 @@ public class AppointmentService {
     private final StaffAvailabilityRepository staffAvailabilityRepository;
     private final UserRepository userRepository;
     private final ClinicServiceRepository clinicServiceRepository;
+    private final AppointmentAuditRepository appointmentAuditRepository;
 
     public AppointmentService(
             AppointmentRepository appointmentRepository,
             StaffAvailabilityRepository staffAvailabilityRepository,
             UserRepository userRepository,
-            ClinicServiceRepository clinicServiceRepository) {
+            ClinicServiceRepository clinicServiceRepository,
+            AppointmentAuditRepository appointmentAuditRepository) {
 
         this.appointmentRepository = appointmentRepository;
         this.staffAvailabilityRepository = staffAvailabilityRepository;
         this.userRepository = userRepository;
         this.clinicServiceRepository = clinicServiceRepository;
+        this.appointmentAuditRepository = appointmentAuditRepository;
     }
 
     // CREATE APPOINTMENT
@@ -44,7 +48,6 @@ public class AppointmentService {
             CreateAppointmentRequest request,
             String patientEmail) {
 
-        // 1. Find and validate patient
         User patient = userRepository.findByEmail(patientEmail)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Patient not found"));
@@ -54,7 +57,6 @@ public class AppointmentService {
                     "Only active patients can book appointments");
         }
 
-        // 2. Find and lock staff row
         User staff = userRepository.findByIdWithLock(request.staffId())
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Staff not found"));
@@ -64,7 +66,6 @@ public class AppointmentService {
                     "Selected staff is not available");
         }
 
-        // 3. Find and validate service
         ClinicService clinicService = clinicServiceRepository
                 .findById(request.serviceId())
                 .orElseThrow(() ->
@@ -75,7 +76,6 @@ public class AppointmentService {
                     "Selected service is inactive");
         }
 
-        // 4. Validate appointment date
         LocalDate date = request.appointmentDate();
 
         if (!date.isAfter(LocalDate.now())) {
@@ -83,7 +83,6 @@ public class AppointmentService {
                     "Appointment date must be in the future");
         }
 
-        // 5. Calculate appointment end time
         LocalTime startTime = request.startTime();
 
         LocalTime endTime = startTime.plusMinutes(
@@ -91,7 +90,6 @@ public class AppointmentService {
 
         DayOfWeek dayOfWeek = date.getDayOfWeek();
 
-        // 6. Validate staff availability
         boolean withinAvailability = staffAvailabilityRepository
                 .findByStaff_IdAndDayOfWeekAndActiveTrue(
                         staff.getId(), dayOfWeek)
@@ -105,8 +103,6 @@ public class AppointmentService {
                     "Requested time is outside staff availability");
         }
 
-        // 7. Check overlapping appointments
-        // 7. Check overlapping appointments
         boolean overlapping = appointmentRepository
                 .existsOverlappingAppointment(
                         staff.getId(),
@@ -122,7 +118,7 @@ public class AppointmentService {
             throw new BusinessException(
                     "This appointment slot is already booked");
         }
-        // 8. Create appointment
+
         Appointment appointment = new Appointment();
 
         appointment.setPatient(patient);
@@ -135,7 +131,8 @@ public class AppointmentService {
 
         Appointment saved = appointmentRepository.save(appointment);
 
-        // 9. Return response
+        saveAudit(saved, null, AppointmentStatus.BOOKED, patient);
+
         return new AppointmentResponse(
                 saved.getId(),
                 patient.getId(),
@@ -158,35 +155,33 @@ public class AppointmentService {
             Long appointmentId,
             String patientEmail) {
 
-        // 1. Find patient
         User patient = userRepository.findByEmail(patientEmail)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Patient not found"));
 
-        // 2. Find appointment
         Appointment appointment = appointmentRepository.findById(appointmentId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Appointment not found"));
 
-        // 3. Verify appointment ownership
         if (!appointment.getPatient().getId().equals(patient.getId())) {
             throw new BusinessException(
                     "You are not allowed to cancel this appointment");
         }
 
-        // 4. Validate appointment status
         if (appointment.getStatus() != AppointmentStatus.BOOKED
                 && appointment.getStatus() != AppointmentStatus.CONFIRMED) {
             throw new BusinessException(
                     "Only booked or confirmed appointments can be cancelled");
         }
 
-        // 5. Cancel appointment
+        AppointmentStatus oldStatus = appointment.getStatus();
+
         appointment.setStatus(AppointmentStatus.CANCELLED);
 
         Appointment saved = appointmentRepository.save(appointment);
 
-        // 6. Return response
+        saveAudit(saved, oldStatus, AppointmentStatus.CANCELLED, patient);
+
         return new AppointmentResponse(
                 saved.getId(),
                 patient.getId(),
@@ -241,36 +236,30 @@ public class AppointmentService {
             RescheduleAppointmentRequest request,
             String patientEmail) {
 
-        // 1. Find patient
         User patient = userRepository.findByEmail(patientEmail)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Patient not found"));
 
-        // 2. Find appointment
         Appointment appointment = appointmentRepository.findById(appointmentId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Appointment not found"));
 
-        // 3. Verify ownership
         if (!appointment.getPatient().getId().equals(patient.getId())) {
             throw new BusinessException(
                     "You are not allowed to reschedule this appointment");
         }
 
-        // 4. Validate status
         if (appointment.getStatus() != AppointmentStatus.BOOKED
                 && appointment.getStatus() != AppointmentStatus.CONFIRMED) {
             throw new BusinessException(
                     "Only booked or confirmed appointments can be rescheduled");
         }
 
-        // 5. Lock the same staff row used by booking
         User staff = userRepository.findByIdWithLock(
                 appointment.getStaff().getId()
         ).orElseThrow(() ->
                 new ResourceNotFoundException("Staff not found"));
 
-        // 6. Validate future date
         LocalDate newDate = request.appointmentDate();
 
         if (!newDate.isAfter(LocalDate.now())) {
@@ -278,13 +267,11 @@ public class AppointmentService {
                     "Appointment date must be in the future");
         }
 
-        // 7. Calculate new time
         LocalTime newStartTime = request.startTime();
 
         LocalTime newEndTime = newStartTime.plusMinutes(
                 appointment.getService().getDurationMinutes());
 
-        // 8. Validate staff availability
         DayOfWeek dayOfWeek = newDate.getDayOfWeek();
 
         boolean withinAvailability = staffAvailabilityRepository
@@ -300,7 +287,6 @@ public class AppointmentService {
                     "Requested time is outside staff availability");
         }
 
-        // 9. Check overlapping appointments
         boolean overlapping = appointmentRepository
                 .existsOverlappingAppointmentExcludingId(
                         staff.getId(),
@@ -319,14 +305,16 @@ public class AppointmentService {
                     "This appointment slot is already booked");
         }
 
-        // 10. Update existing appointment
+        AppointmentStatus oldStatus = appointment.getStatus();
+
         appointment.setAppointmentDate(newDate);
         appointment.setStartTime(newStartTime);
         appointment.setEndTime(newEndTime);
 
         Appointment saved = appointmentRepository.save(appointment);
 
-        // 11. Return response
+        saveAudit(saved, oldStatus, saved.getStatus(), patient);
+
         return new AppointmentResponse(
                 saved.getId(),
                 patient.getId(),
@@ -341,5 +329,22 @@ public class AppointmentService {
                 saved.getStatus(),
                 saved.getCreatedAt()
         );
+    }
+
+    // SAVE APPOINTMENT AUDIT
+    private void saveAudit(
+            Appointment appointment,
+            AppointmentStatus oldStatus,
+            AppointmentStatus newStatus,
+            User changedBy) {
+
+        AppointmentAudit audit = new AppointmentAudit();
+
+        audit.setAppointment(appointment);
+        audit.setOldStatus(oldStatus);
+        audit.setNewStatus(newStatus);
+        audit.setChangedBy(changedBy);
+
+        appointmentAuditRepository.save(audit);
     }
 }

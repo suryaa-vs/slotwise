@@ -2,7 +2,7 @@ package com.suryaa.slotwise.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
-
+import com.suryaa.slotwise.repository.AppointmentAuditRepository;
 @Entity
 @Table(name = "appointment_audit")
 public class AppointmentAudit {
