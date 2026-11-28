@@ -114,7 +114,7 @@ The project includes unit and integration tests covering:
 Run the complete test suite:
 
 ```bash
-./mvnw clean test
+.\mvnw.cmd clean test
 ```
 
 On Windows PowerShell:
@@ -156,7 +156,7 @@ CREATE DATABASE slotwise_dbs;
 5. Run the application:
 
 ```bash
-./mvnw spring-boot:run
+.\mvnw.cmd spring-boot:run
 ```
 
 On Windows:
