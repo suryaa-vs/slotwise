@@ -1,13 +1,18 @@
+
 package com.suryaa.slotwise.exception;
 
 import com.suryaa.slotwise.dto.ApiErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.validation.FieldError;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.validation.FieldError;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -63,6 +68,35 @@ public class GlobalExceptionHandler {
                 "Validation failed",
                 request.getRequestURI(),
                 errors
+        );
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ApiErrorResponse> handleAccessDenied(
+            AccessDeniedException ex,
+            HttpServletRequest request) {
+
+        Authentication authentication =
+                SecurityContextHolder.getContext().getAuthentication();
+
+        boolean unauthenticated =
+                authentication == null
+                        || !authentication.isAuthenticated()
+                        || authentication instanceof AnonymousAuthenticationToken;
+
+        HttpStatus status = unauthenticated
+                ? HttpStatus.UNAUTHORIZED
+                : HttpStatus.FORBIDDEN;
+
+        String message = unauthenticated
+                ? "Authentication required"
+                : "You do not have permission to access this resource";
+
+        return buildResponse(
+                status,
+                message,
+                request.getRequestURI(),
+                Map.of()
         );
     }
 
