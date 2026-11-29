@@ -1,5 +1,3 @@
-
-
 # SlotWise – Smart Appointment & Reservation Platform
 
 A secure, role-based appointment booking backend built using Java 21, Spring Boot, Spring Security, JWT, and MySQL.
@@ -26,6 +24,9 @@ The application focuses on secure authentication, role-based access control, app
 - Centralized exception handling
 - REST API documentation using Swagger
 - Database version management using Flyway
+- Paginated patient appointment history with a maximum page size of 50
+- Appointment audit history with old and new booking details
+- Automated CI workflow using GitHub Actions
 
 ## Technology Stack
 
@@ -73,14 +74,19 @@ The booking workflow uses:
 
 This protects the booking workflow against concurrent requests attempting to reserve conflicting time slots.
 
+
 ## Security
 
 - Stateless authentication using JWT.
 - Password hashing using BCrypt.
 - Role-based endpoint protection.
 - Method-level authorization using `@PreAuthorize`.
+- Inactive user accounts cannot authenticate using JWT.
 - Unauthorized requests return HTTP 401.
 - Authenticated users without sufficient permissions receive HTTP 403.
+- Sensitive configuration is supplied through environment variables.
+- Database credentials and JWT secrets must not be committed to Git.
+
 
 ## Main API Endpoints
 
@@ -99,10 +105,12 @@ This protects the booking workflow against concurrent requests attempting to res
 | GET | `/api/appointments/my` | View patient appointment history |
 | PATCH | `/api/appointments/{appointmentId}/reschedule` | Reschedule appointment (PATIENT) |
 
+
 ## Testing
 
 The project includes unit and integration tests covering:
 
+- Authentication and registration business logic
 - Appointment service business logic
 - Appointment controller endpoints
 - JWT service functionality
@@ -110,6 +118,20 @@ The project includes unit and integration tests covering:
 - Security configuration
 - Role-based authorization
 - Unauthorized and forbidden access scenarios
+- Concurrent appointment booking protection
+
+Run the complete test suite:
+
+**Windows PowerShell**
+```powershell
+.\mvnw.cmd clean test
+```
+
+**Linux / macOS**
+```bash
+./mvnw clean test
+```
+
 
 Run the complete test suite:
 
@@ -178,6 +200,39 @@ Once the application is running, access Swagger UI:
 ```text
 http://localhost:8080/swagger-ui/index.html
 ```
+
+## Docker Setup
+
+### Prerequisites
+- Docker Desktop
+
+### Build the application
+
+On Windows PowerShell:
+
+```powershell
+.\mvnw.cmd clean package -DskipTests
+```
+
+### Build Docker image
+
+```powershell
+docker build -t slotwise .
+```
+
+### Run Docker container
+
+```powershell
+docker run -p 8080:8080 slotwise
+```
+
+The application will be available at:
+
+```text
+http://localhost:8080
+```
+
+Note: Configure the required database connection and JWT environment variables before running the container. Ensure MySQL is accessible from the container.
 
 ## Database Migrations
 
