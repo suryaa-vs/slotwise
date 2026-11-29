@@ -1,11 +1,11 @@
+
 .git
 .github
 .idea
 .vscode
 *.iml
-src
-.mvn
-mvnw
-mvnw.cmd
-README.md
-application.properties
+
+target
+.env
+.env.*
+application-local.properties

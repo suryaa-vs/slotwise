@@ -1,0 +1,43 @@
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: slotwise-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: slotwise_dbs
+      MYSQL_USER: slotwise
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    ports:
+      - "3306:3306"
+    volumes:
+      - slotwise-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    container_name: slotwise-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/slotwise_dbs
+      SPRING_DATASOURCE_USERNAME: slotwise
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      APP_JWT_SECRET: ${APP_JWT_SECRET}
+      APP_JWT_EXPIRATION: 86400000
+      APP_BOOTSTRAP_ADMIN_ENABLED: "true"
+      APP_BOOTSTRAP_ADMIN_NAME: ${ADMIN_NAME}
+      APP_BOOTSTRAP_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      APP_BOOTSTRAP_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+
+volumes:
+  slotwise-mysql-data:

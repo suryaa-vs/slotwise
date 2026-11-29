@@ -1,7 +1,7 @@
 
 package com.suryaa.slotwise.security;
 
-
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import com.suryaa.slotwise.dto.CreateStaffRequest;
 import com.suryaa.slotwise.service.AuthService;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +18,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import com.suryaa.slotwise.dto.LoginRequest;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import org.springframework.test.context.ActiveProfiles;
@@ -121,4 +123,64 @@ class SecurityIntegrationTest {
 
         verify(authService).createStaff(any(CreateStaffRequest.class));
     }
+
+    @Test
+    void getAppointments_withoutToken_shouldReturn401() throws Exception {
+
+        mockMvc.perform(get("/api/appointments/my"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void getAppointments_withInvalidToken_shouldReturn401() throws Exception {
+
+        mockMvc.perform(get("/api/appointments/my")
+                        .header("Authorization", "Bearer invalid.token.value"))
+                .andExpect(status().isUnauthorized());
+    }
+
+
+    @Test
+    void login_withWrongPassword_shouldReturn401() throws Exception {
+
+        when(authService.login(any(LoginRequest.class)))
+                .thenThrow(
+                        new org.springframework.security.authentication.BadCredentialsException(
+                                "Bad credentials"
+                        )
+                );
+
+        String loginJson = """
+        {
+            "email": "patient@example.com",
+            "password": "WrongPassword123"
+        }
+        """;
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson))
+                .andExpect(status().isUnauthorized());
+    }
+
+
+    @Test
+    void login_withMalformedJson_shouldReturn400() throws Exception {
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{ invalid json }"))
+                .andExpect(status().isBadRequest());
+    }
+
+
+    @Test
+    void unknownEndpoint_withValidToken_shouldReturn404() throws Exception {
+
+        mockMvc.perform(get("/api/unknown-endpoint")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNotFound());
+    }
+
+
 }
