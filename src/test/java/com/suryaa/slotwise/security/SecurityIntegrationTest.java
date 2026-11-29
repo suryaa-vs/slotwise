@@ -20,11 +20,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import org.springframework.test.context.ActiveProfiles;
 @SpringBootTest(properties = {
         "app.jwt.secret=VGhpc0lzQURldmVsb3BtZW50T25seVNlY3JldEtleUZvclNsb3RXaXNl",
         "app.jwt.expiration=86400000"
 })
+@ActiveProfiles("test")
 @AutoConfigureMockMvc
 class SecurityIntegrationTest {
 

@@ -13,4 +13,8 @@ public interface StaffAvailabilityRepository
             Long staffId,
             DayOfWeek dayOfWeek
     );
+
+    List<StaffAvailability> findByStaff_IdAndActiveTrueOrderByDayOfWeekAscStartTimeAsc(
+            Long staffId
+    );
 }

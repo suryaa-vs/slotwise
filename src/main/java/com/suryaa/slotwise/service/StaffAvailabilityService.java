@@ -1,3 +1,4 @@
+
 package com.suryaa.slotwise.service;
 
 import com.suryaa.slotwise.dto.StaffAvailabilityRequest;
@@ -9,6 +10,7 @@ import com.suryaa.slotwise.exception.BusinessException;
 import com.suryaa.slotwise.exception.ResourceNotFoundException;
 import com.suryaa.slotwise.repository.StaffAvailabilityRepository;
 import com.suryaa.slotwise.repository.UserRepository;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,9 +25,12 @@ public class StaffAvailabilityService {
     public StaffAvailabilityService(
             StaffAvailabilityRepository availabilityRepository,
             UserRepository userRepository) {
+
         this.availabilityRepository = availabilityRepository;
         this.userRepository = userRepository;
     }
+
+    // CREATE STAFF AVAILABILITY
 
     @Transactional
     public StaffAvailabilityResponse createAvailability(
@@ -55,6 +60,7 @@ public class StaffAvailabilityService {
         }
 
         StaffAvailability availability = new StaffAvailability();
+
         availability.setStaff(staff);
         availability.setDayOfWeek(request.dayOfWeek());
         availability.setStartTime(request.startTime());
@@ -67,6 +73,9 @@ public class StaffAvailabilityService {
         return toResponse(saved);
     }
 
+
+    // GET STAFF AVAILABILITY
+
     @Transactional(readOnly = true)
     public List<StaffAvailabilityResponse> getStaffAvailability(
             Long staffId) {
@@ -76,19 +85,22 @@ public class StaffAvailabilityService {
                         "Staff user not found: " + staffId
                 ));
 
-        if (staff.getRole() != Role.STAFF) {
-            throw new BusinessException(
-                    "Selected user is not a staff member"
-            );
+        if (staff.getRole() != Role.STAFF || !staff.isActive()) {
+            throw new ResourceNotFoundException("Active staff not found");
         }
 
-        return availabilityRepository.findAll()
+        // Fetch only this staff member's active availability
+        return availabilityRepository
+                .findByStaff_IdAndActiveTrueOrderByDayOfWeekAscStartTimeAsc(
+                        staffId
+                )
                 .stream()
-                .filter(a -> a.getStaff().getId().equals(staffId))
-                .filter(StaffAvailability::isActive)
                 .map(this::toResponse)
                 .toList();
     }
+
+
+    // CONVERT ENTITY TO RESPONSE DTO
 
     private StaffAvailabilityResponse toResponse(
             StaffAvailability availability) {

@@ -2,17 +2,24 @@
 package com.suryaa.slotwise.exception;
 
 import com.suryaa.slotwise.dto.ApiErrorResponse;
+
 import jakarta.servlet.http.HttpServletRequest;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.validation.FieldError;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -20,6 +27,12 @@ import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger logger =
+            LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+
+    // RESOURCE NOT FOUND - 404
 
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiErrorResponse> handleNotFound(
@@ -34,6 +47,25 @@ public class GlobalExceptionHandler {
         );
     }
 
+
+    // FORBIDDEN - 403
+
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<ApiErrorResponse> handleForbidden(
+            ForbiddenException ex,
+            HttpServletRequest request) {
+
+        return buildResponse(
+                HttpStatus.FORBIDDEN,
+                ex.getMessage(),
+                request.getRequestURI(),
+                Map.of()
+        );
+    }
+
+
+    // BUSINESS EXCEPTION - 409
+
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiErrorResponse> handleBusinessException(
             BusinessException ex,
@@ -46,6 +78,9 @@ public class GlobalExceptionHandler {
                 Map.of()
         );
     }
+
+
+    // VALIDATION ERROR - 400
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiErrorResponse> handleValidation(
@@ -70,6 +105,9 @@ public class GlobalExceptionHandler {
                 errors
         );
     }
+
+
+    // ACCESS DENIED - 401 OR 403
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiErrorResponse> handleAccessDenied(
@@ -100,12 +138,19 @@ public class GlobalExceptionHandler {
         );
     }
 
+
+    // UNEXPECTED EXCEPTION - 500
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> handleGeneralException(
             Exception ex,
             HttpServletRequest request) {
 
-        ex.printStackTrace();
+        logger.error(
+                "Unexpected error occurred while processing request: {}",
+                request.getRequestURI(),
+                ex
+        );
 
         return buildResponse(
                 HttpStatus.INTERNAL_SERVER_ERROR,
@@ -114,6 +159,9 @@ public class GlobalExceptionHandler {
                 Map.of()
         );
     }
+
+
+    // COMMON ERROR RESPONSE BUILDER
 
     private ResponseEntity<ApiErrorResponse> buildResponse(
             HttpStatus status,
@@ -130,6 +178,8 @@ public class GlobalExceptionHandler {
                 validationErrors
         );
 
-        return ResponseEntity.status(status).body(response);
+        return ResponseEntity
+                .status(status)
+                .body(response);
     }
 }

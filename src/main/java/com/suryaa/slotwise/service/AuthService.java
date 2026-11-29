@@ -44,14 +44,16 @@ public class AuthService {
     @Transactional
     public UserResponse register(RegisterRequest request) {
 
-        if (userRepository.existsByEmail(request.email())) {
+        String email = request.email().trim().toLowerCase();
+
+        if (userRepository.existsByEmail(email)) {
             throw new BusinessException("Email is already registered");
         }
 
         User user = new User();
 
         user.setFullName(request.fullName().trim());
-        user.setEmail(request.email().trim().toLowerCase());
+        user.setEmail(email);
         user.setPassword(passwordEncoder.encode(request.password()));
         user.setRole(Role.PATIENT);
         user.setActive(true);

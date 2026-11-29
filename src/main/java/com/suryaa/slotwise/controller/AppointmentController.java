@@ -3,17 +3,24 @@ package com.suryaa.slotwise.controller;
 
 import com.suryaa.slotwise.dto.AppointmentResponse;
 import com.suryaa.slotwise.dto.CreateAppointmentRequest;
+import com.suryaa.slotwise.dto.RescheduleAppointmentRequest;
 import com.suryaa.slotwise.service.AppointmentService;
-import java.util.List;
+
 import jakarta.validation.Valid;
-import org.springframework.web.bind.annotation.PatchMapping;
-import org.springframework.web.bind.annotation.PathVariable;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+
 import org.springframework.web.bind.annotation.*;
-import com.suryaa.slotwise.dto.RescheduleAppointmentRequest;
+import org.springframework.data.domain.PageRequest;
 @RestController
 @RequestMapping("/api/appointments")
 public class AppointmentController {
@@ -24,20 +31,9 @@ public class AppointmentController {
             AppointmentService appointmentService) {
         this.appointmentService = appointmentService;
     }
-    @PatchMapping("/{appointmentId}/cancel")
-    @PreAuthorize("hasRole('PATIENT')")
-    public ResponseEntity<AppointmentResponse> cancelAppointment(
-            @PathVariable Long appointmentId,
-            Authentication authentication) {
 
-        AppointmentResponse response =
-                appointmentService.cancelAppointment(
-                        appointmentId,
-                        authentication.getName()
-                );
+    // CREATE APPOINTMENT
 
-        return ResponseEntity.ok(response);
-    }
     @PostMapping
     @PreAuthorize("hasRole('PATIENT')")
     public ResponseEntity<AppointmentResponse> createAppointment(
@@ -55,18 +51,56 @@ public class AppointmentController {
                 .body(response);
     }
 
-    @GetMapping("/my")
+
+    // CANCEL APPOINTMENT
+
+    @PatchMapping("/{appointmentId}/cancel")
     @PreAuthorize("hasRole('PATIENT')")
-    public ResponseEntity<List<AppointmentResponse>> getMyAppointments(
+    public ResponseEntity<AppointmentResponse> cancelAppointment(
+            @PathVariable Long appointmentId,
             Authentication authentication) {
 
-        List<AppointmentResponse> appointments =
-                appointmentService.getPatientAppointments(
+        AppointmentResponse response =
+                appointmentService.cancelAppointment(
+                        appointmentId,
                         authentication.getName()
+                );
+
+        return ResponseEntity.ok(response);
+    }
+
+
+    // GET PAGINATED PATIENT APPOINTMENT HISTORY
+
+    @GetMapping("/my")
+    @PreAuthorize("hasRole('PATIENT')")
+    public ResponseEntity<Page<AppointmentResponse>> getMyAppointments(
+            Authentication authentication,
+            @PageableDefault(
+                    size = 10,
+                    sort = {"appointmentDate", "startTime"},
+                    direction = Sort.Direction.DESC
+            ) Pageable pageable) {
+
+        int pageSize = Math.min(pageable.getPageSize(), 50);
+
+        Pageable safePageable = PageRequest.of(
+                pageable.getPageNumber(),
+                pageSize,
+                pageable.getSort()
+        );
+
+        Page<AppointmentResponse> appointments =
+                appointmentService.getPatientAppointments(
+                        authentication.getName(),
+                        safePageable
                 );
 
         return ResponseEntity.ok(appointments);
     }
+
+    // RESCHEDULE APPOINTMENT
+
     @PatchMapping("/{appointmentId}/reschedule")
     @PreAuthorize("hasRole('PATIENT')")
     public ResponseEntity<AppointmentResponse> rescheduleAppointment(

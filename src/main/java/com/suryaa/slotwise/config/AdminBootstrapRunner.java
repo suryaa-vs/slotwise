@@ -4,12 +4,16 @@ package com.suryaa.slotwise.config;
 import com.suryaa.slotwise.entity.Role;
 import com.suryaa.slotwise.entity.User;
 import com.suryaa.slotwise.repository.UserRepository;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 @Component
 @ConditionalOnProperty(
@@ -17,6 +21,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
         havingValue = "true"
 )
 public class AdminBootstrapRunner implements CommandLineRunner {
+
+    private static final Logger logger =
+            LoggerFactory.getLogger(AdminBootstrapRunner.class);
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -33,6 +40,7 @@ public class AdminBootstrapRunner implements CommandLineRunner {
     public AdminBootstrapRunner(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder) {
+
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
     }
@@ -45,7 +53,7 @@ public class AdminBootstrapRunner implements CommandLineRunner {
         boolean passwordProvided = StringUtils.hasText(adminPassword);
 
         if (!nameProvided && !emailProvided && !passwordProvided) {
-            System.out.println(
+            logger.info(
                     "Admin bootstrap skipped: credentials not configured."
             );
             return;
@@ -66,17 +74,19 @@ public class AdminBootstrapRunner implements CommandLineRunner {
         var existingUser = userRepository.findByEmail(adminEmail);
 
         if (existingUser.isPresent()) {
+
             if (existingUser.get().getRole() != Role.ADMIN) {
                 throw new IllegalStateException(
                         "Configured admin email already belongs to a non-admin user."
                 );
             }
 
-            System.out.println("Admin account already exists.");
+            logger.info("Admin account already exists.");
             return;
         }
 
         User admin = new User();
+
         admin.setFullName(adminName);
         admin.setEmail(adminEmail);
         admin.setPassword(passwordEncoder.encode(adminPassword));
@@ -85,8 +95,6 @@ public class AdminBootstrapRunner implements CommandLineRunner {
 
         userRepository.save(admin);
 
-        System.out.println(
-                "Bootstrap admin account created successfully."
-        );
+        logger.info("Bootstrap admin account created successfully.");
     }
 }

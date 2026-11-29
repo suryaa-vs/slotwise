@@ -11,8 +11,11 @@ import com.suryaa.slotwise.repository.AppointmentRepository;
 import com.suryaa.slotwise.repository.ClinicServiceRepository;
 import com.suryaa.slotwise.repository.StaffAvailabilityRepository;
 import com.suryaa.slotwise.repository.UserRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -42,8 +45,19 @@ public class AppointmentService {
         this.appointmentAuditRepository = appointmentAuditRepository;
     }
 
+    // VALIDATE ACTIVE PATIENT
+
+    private void validateActivePatient(User patient) {
+        if (patient.getRole() != Role.PATIENT || !patient.isActive()) {
+            throw new BusinessException(
+                    "Only active patients can access appointments");
+        }
+    }
+
+
     // CREATE APPOINTMENT
-    @Transactional
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AppointmentResponse createAppointment(
             CreateAppointmentRequest request,
             String patientEmail) {
@@ -87,6 +101,12 @@ public class AppointmentService {
 
         LocalTime endTime = startTime.plusMinutes(
                 clinicService.getDurationMinutes());
+
+        // Prevent appointment from crossing midnight
+        if (!endTime.isAfter(startTime)) {
+            throw new BusinessException(
+                    "Appointment cannot extend beyond midnight");
+        }
 
         DayOfWeek dayOfWeek = date.getDayOfWeek();
 
@@ -149,7 +169,9 @@ public class AppointmentService {
         );
     }
 
+
     // CANCEL APPOINTMENT
+
     @Transactional
     public AppointmentResponse cancelAppointment(
             Long appointmentId,
@@ -159,12 +181,14 @@ public class AppointmentService {
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Patient not found"));
 
+        validateActivePatient(patient);
+
         Appointment appointment = appointmentRepository.findById(appointmentId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Appointment not found"));
 
         if (!appointment.getPatient().getId().equals(patient.getId())) {
-            throw new BusinessException(
+            throw new ForbiddenException(
                     "You are not allowed to cancel this appointment");
         }
 
@@ -198,20 +222,22 @@ public class AppointmentService {
         );
     }
 
-    // GET PATIENT APPOINTMENT HISTORY
+
+    // GET PAGINATED PATIENT APPOINTMENT HISTORY
+
     @Transactional(readOnly = true)
-    public List<AppointmentResponse> getPatientAppointments(
-            String patientEmail) {
+    public Page<AppointmentResponse> getPatientAppointments(
+            String patientEmail,
+            Pageable pageable) {
 
         User patient = userRepository.findByEmail(patientEmail)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Patient not found"));
 
+        validateActivePatient(patient);
+
         return appointmentRepository
-                .findByPatient_IdOrderByAppointmentDateDescStartTimeDesc(
-                        patient.getId()
-                )
-                .stream()
+                .findByPatient_Id(patient.getId(), pageable)
                 .map(appointment -> new AppointmentResponse(
                         appointment.getId(),
                         patient.getId(),
@@ -225,12 +251,13 @@ public class AppointmentService {
                         appointment.getEndTime(),
                         appointment.getStatus(),
                         appointment.getCreatedAt()
-                ))
-                .toList();
+                ));
     }
 
+
     // RESCHEDULE APPOINTMENT
-    @Transactional
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AppointmentResponse rescheduleAppointment(
             Long appointmentId,
             RescheduleAppointmentRequest request,
@@ -240,12 +267,14 @@ public class AppointmentService {
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Patient not found"));
 
+        validateActivePatient(patient);
+
         Appointment appointment = appointmentRepository.findById(appointmentId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Appointment not found"));
 
         if (!appointment.getPatient().getId().equals(patient.getId())) {
-            throw new BusinessException(
+            throw new ForbiddenException(
                     "You are not allowed to reschedule this appointment");
         }
 
@@ -260,6 +289,11 @@ public class AppointmentService {
         ).orElseThrow(() ->
                 new ResourceNotFoundException("Staff not found"));
 
+        if (staff.getRole() != Role.STAFF || !staff.isActive()) {
+            throw new BusinessException(
+                    "Selected staff is not available");
+        }
+
         LocalDate newDate = request.appointmentDate();
 
         if (!newDate.isAfter(LocalDate.now())) {
@@ -271,6 +305,12 @@ public class AppointmentService {
 
         LocalTime newEndTime = newStartTime.plusMinutes(
                 appointment.getService().getDurationMinutes());
+
+        // Prevent rescheduled appointment from crossing midnight
+        if (!newEndTime.isAfter(newStartTime)) {
+            throw new BusinessException(
+                    "Appointment cannot extend beyond midnight");
+        }
 
         DayOfWeek dayOfWeek = newDate.getDayOfWeek();
 
@@ -306,6 +346,8 @@ public class AppointmentService {
         }
 
         AppointmentStatus oldStatus = appointment.getStatus();
+        LocalDate oldDate = appointment.getAppointmentDate();
+        LocalTime oldStartTime = appointment.getStartTime();
 
         appointment.setAppointmentDate(newDate);
         appointment.setStartTime(newStartTime);
@@ -313,7 +355,16 @@ public class AppointmentService {
 
         Appointment saved = appointmentRepository.save(appointment);
 
-        saveAudit(saved, oldStatus, saved.getStatus(), patient);
+        saveAudit(
+                saved,
+                oldStatus,
+                saved.getStatus(),
+                patient,
+                oldDate,
+                oldStartTime,
+                newDate,
+                newStartTime
+        );
 
         return new AppointmentResponse(
                 saved.getId(),
@@ -331,12 +382,39 @@ public class AppointmentService {
         );
     }
 
+
     // SAVE APPOINTMENT AUDIT
+
     private void saveAudit(
             Appointment appointment,
             AppointmentStatus oldStatus,
             AppointmentStatus newStatus,
             User changedBy) {
+
+        saveAudit(
+                appointment,
+                oldStatus,
+                newStatus,
+                changedBy,
+                null,
+                null,
+                appointment.getAppointmentDate(),
+                appointment.getStartTime()
+        );
+    }
+
+
+    // SAVE APPOINTMENT AUDIT WITH RESCHEDULE DETAILS
+
+    private void saveAudit(
+            Appointment appointment,
+            AppointmentStatus oldStatus,
+            AppointmentStatus newStatus,
+            User changedBy,
+            LocalDate oldDate,
+            LocalTime oldStartTime,
+            LocalDate newDate,
+            LocalTime newStartTime) {
 
         AppointmentAudit audit = new AppointmentAudit();
 
@@ -344,6 +422,11 @@ public class AppointmentService {
         audit.setOldStatus(oldStatus);
         audit.setNewStatus(newStatus);
         audit.setChangedBy(changedBy);
+
+        audit.setOldAppointmentDate(oldDate);
+        audit.setOldStartTime(oldStartTime);
+        audit.setNewAppointmentDate(newDate);
+        audit.setNewStartTime(newStartTime);
 
         appointmentAuditRepository.save(audit);
     }

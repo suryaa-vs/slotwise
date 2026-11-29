@@ -173,7 +173,7 @@ cd slotwise
 CREATE DATABASE slotwise_dbs;
 ```
 
-4. Configure your local database connection and JWT settings in `application.properties`.
+4. Configure your local database connection and JWT settings in `application-test.properties`.
 
 5. Run the application:
 

@@ -2,8 +2,10 @@
 package com.suryaa.slotwise.service;
 
 import com.suryaa.slotwise.dto.CreateAppointmentRequest;
+import com.suryaa.slotwise.dto.RescheduleAppointmentRequest;
 import com.suryaa.slotwise.entity.*;
 import com.suryaa.slotwise.exception.BusinessException;
+import com.suryaa.slotwise.exception.ForbiddenException;
 import com.suryaa.slotwise.exception.ResourceNotFoundException;
 import com.suryaa.slotwise.repository.AppointmentAuditRepository;
 import com.suryaa.slotwise.repository.AppointmentRepository;
@@ -16,12 +18,16 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import com.suryaa.slotwise.dto.RescheduleAppointmentRequest;
+
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
-
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -346,6 +352,7 @@ class AppointmentServiceTest {
                 .thenReturn(List.of(createAvailability(staff, date)));
     }
 
+
     // 10. Successful appointment cancellation
 
     @Test
@@ -394,7 +401,7 @@ class AppointmentServiceTest {
         when(appointmentRepository.findById(10L))
                 .thenReturn(Optional.of(appointment));
 
-        assertThrows(BusinessException.class,
+        assertThrows(ForbiddenException.class,
                 () -> appointmentService.cancelAppointment(
                         10L, "another@example.com"));
 
@@ -551,6 +558,7 @@ class AppointmentServiceTest {
         return appointment;
     }
 
+
     // 15. Get patient appointment history
 
     @Test
@@ -559,20 +567,27 @@ class AppointmentServiceTest {
         User patient = createPatient();
         Appointment appointment = createTestAppointment(patient);
 
+        Pageable pageable = PageRequest.of(
+                0, 10,
+                Sort.by(Sort.Direction.DESC, "appointmentDate", "startTime")
+        );
+
+        Page<Appointment> appointmentPage =
+                new PageImpl<>(List.of(appointment), pageable, 1);
+
         when(userRepository.findByEmail("patient@example.com"))
                 .thenReturn(Optional.of(patient));
 
-        when(appointmentRepository
-                .findByPatient_IdOrderByAppointmentDateDescStartTimeDesc(1L))
-                .thenReturn(List.of(appointment));
+        when(appointmentRepository.findByPatient_Id(1L, pageable))
+                .thenReturn(appointmentPage);
 
         var response = appointmentService.getPatientAppointments(
-                "patient@example.com");
+                "patient@example.com", pageable);
 
-        assertEquals(1, response.size());
+        assertEquals(1, response.getTotalElements());
+        assertEquals(1, response.getContent().size());
 
-        verify(appointmentRepository)
-                .findByPatient_IdOrderByAppointmentDateDescStartTimeDesc(1L);
+        verify(appointmentRepository).findByPatient_Id(1L, pageable);
     }
 
 
@@ -581,17 +596,18 @@ class AppointmentServiceTest {
     @Test
     void getPatientAppointments_shouldRejectUnknownPatient() {
 
+        Pageable pageable = PageRequest.of(0, 10);
+
         when(userRepository.findByEmail("unknown@example.com"))
                 .thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class,
                 () -> appointmentService.getPatientAppointments(
-                        "unknown@example.com"));
+                        "unknown@example.com", pageable));
 
         verify(appointmentRepository, never())
-                .findByPatient_IdOrderByAppointmentDateDescStartTimeDesc(anyLong());
+                .findByPatient_Id(anyLong(), any(Pageable.class));
     }
-
 
     // 17. Reject cancellation when appointment not found
 
@@ -641,7 +657,7 @@ class AppointmentServiceTest {
         when(appointmentRepository.findById(10L))
                 .thenReturn(Optional.of(appointment));
 
-        assertThrows(BusinessException.class,
+        assertThrows(ForbiddenException.class,
                 () -> appointmentService.rescheduleAppointment(
                         10L, request, "another@example.com"));
 
