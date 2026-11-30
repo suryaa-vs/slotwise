@@ -35,7 +35,7 @@ USER 10001:10001
 
 # Docker container health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD curl --fail --silent http://127.0.0.1:8080/actuator/health || exit 1
+    CMD curl --fail --silent http://127.0.0.1:8080/api/health || exit 1
 
 # Start application
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

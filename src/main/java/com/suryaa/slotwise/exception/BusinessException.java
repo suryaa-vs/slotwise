@@ -12,7 +12,9 @@ public class BusinessException extends RuntimeException {
 
     public BusinessException(String message, HttpStatus status) {
         super(message);
-        this.status = status;
+        this.status = java.util.Objects.requireNonNull(
+                status, "status must not be null"
+        );
     }
 
     public HttpStatus getStatus() {

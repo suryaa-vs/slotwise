@@ -241,4 +241,179 @@ class AuthServiceTest {
         verify(userDetailsService, never())
                 .loadUserByUsername(anyString());
     }
+    @Test
+    void shouldIncrementFailedLoginAttempts() {
+
+        LoginRequest request = new LoginRequest(
+                "patient@gmail.com",
+                "WrongPassword123"
+        );
+
+        User user = new User();
+        user.setEmail("patient@gmail.com");
+        user.setPassword("encoded-password");
+        user.setRole(Role.PATIENT);
+        user.setActive(true);
+
+        when(userRepository.findByEmailWithLock("patient@gmail.com"))
+                .thenReturn(Optional.of(user));
+
+        when(passwordEncoder.matches(
+                "WrongPassword123",
+                "encoded-password"
+        )).thenReturn(false);
+
+        assertThrows(
+                BadCredentialsException.class,
+                () -> authService.login(request)
+        );
+
+        assertEquals(1, user.getFailedLoginAttempts());
+
+        verify(userRepository).saveAndFlush(user);
+        verify(jwtService, never()).generateToken(any());
+    }
+    @Test
+    void shouldLockAccountAfterFiveFailedLoginAttempts() {
+
+        LoginRequest request = new LoginRequest(
+                "patient@gmail.com",
+                "WrongPassword123"
+        );
+
+        User user = new User();
+        user.setEmail("patient@gmail.com");
+        user.setPassword("encoded-password");
+        user.setRole(Role.PATIENT);
+        user.setActive(true);
+
+        when(userRepository.findByEmailWithLock("patient@gmail.com"))
+                .thenReturn(Optional.of(user));
+
+        when(passwordEncoder.matches(
+                "WrongPassword123",
+                "encoded-password"
+        )).thenReturn(false);
+
+        for (int i = 0; i < 5; i++) {
+            assertThrows(
+                    BadCredentialsException.class,
+                    () -> authService.login(request)
+            );
+        }
+
+        assertEquals(0, user.getFailedLoginAttempts());
+        assertNotNull(user.getLockedUntil());
+
+        verify(userRepository, times(5)).saveAndFlush(user);
+        verify(jwtService, never()).generateToken(any());
+    }
+    @Test
+    void shouldRejectLoginWhenAccountIsLocked() {
+
+        LoginRequest request = new LoginRequest(
+                "patient@gmail.com",
+                "Password123"
+        );
+
+        User user = new User();
+        user.setEmail("patient@gmail.com");
+        user.setPassword("encoded-password");
+        user.setRole(Role.PATIENT);
+        user.setActive(true);
+        user.setLockedUntil(
+                java.time.LocalDateTime.now(clock).plusMinutes(15)
+        );
+
+        when(userRepository.findByEmailWithLock("patient@gmail.com"))
+                .thenReturn(Optional.of(user));
+
+        assertThrows(
+                BadCredentialsException.class,
+                () -> authService.login(request)
+        );
+
+        verify(passwordEncoder, never())
+                .matches(anyString(), anyString());
+
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+
+        verify(jwtService, never()).generateToken(any());
+    }
+    @Test
+    void shouldResetAttemptsAfterLockoutExpires() {
+
+        LoginRequest request = new LoginRequest(
+                "patient@gmail.com",
+                "Password123"
+        );
+
+        User user = new User();
+        user.setEmail("patient@gmail.com");
+        user.setPassword("encoded-password");
+        user.setRole(Role.PATIENT);
+        user.setActive(true);
+        user.setFailedLoginAttempts(5);
+        user.setLockedUntil(
+                java.time.LocalDateTime.now(clock).minusMinutes(1)
+        );
+
+        UserDetails userDetails = mock(UserDetails.class);
+
+        when(userRepository.findByEmailWithLock("patient@gmail.com"))
+                .thenReturn(Optional.of(user));
+
+        when(passwordEncoder.matches("Password123", "encoded-password"))
+                .thenReturn(true);
+
+        when(userDetailsService.loadUserByUsername("patient@gmail.com"))
+                .thenReturn(userDetails);
+
+        when(jwtService.generateToken(userDetails))
+                .thenReturn("test-jwt-token");
+
+        AuthResponse response = authService.login(request);
+
+        assertEquals(0, user.getFailedLoginAttempts());
+        assertNull(user.getLockedUntil());
+        assertEquals("test-jwt-token", response.token());
+
+        verify(userRepository).saveAndFlush(user);
+    }
+    @Test
+    void shouldResetFailedAttemptsAfterSuccessfulLogin() {
+
+        LoginRequest request = new LoginRequest(
+                "patient@gmail.com",
+                "Password123"
+        );
+
+        User user = new User();
+        user.setEmail("patient@gmail.com");
+        user.setPassword("encoded-password");
+        user.setRole(Role.PATIENT);
+        user.setActive(true);
+        user.setFailedLoginAttempts(3);
+
+        UserDetails userDetails = mock(UserDetails.class);
+
+        when(userRepository.findByEmailWithLock("patient@gmail.com"))
+                .thenReturn(Optional.of(user));
+
+        when(passwordEncoder.matches("Password123", "encoded-password"))
+                .thenReturn(true);
+
+        when(userDetailsService.loadUserByUsername("patient@gmail.com"))
+                .thenReturn(userDetails);
+
+        when(jwtService.generateToken(userDetails))
+                .thenReturn("test-jwt-token");
+
+        authService.login(request);
+
+        assertEquals(0, user.getFailedLoginAttempts());
+        assertNull(user.getLockedUntil());
+
+        verify(userRepository).saveAndFlush(user);
+    }
 }

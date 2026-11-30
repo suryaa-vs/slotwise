@@ -4,6 +4,7 @@ package com.suryaa.slotwise.security;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.io.DecodingException;
 import io.jsonwebtoken.security.Keys;
 
 import jakarta.annotation.PostConstruct;
@@ -26,7 +27,6 @@ public class JwtService {
 
     @PostConstruct
     public void validateJwtConfiguration() {
-
         getSigningKey();
 
         if (expiration <= 0) {
@@ -44,29 +44,33 @@ public class JwtService {
             );
         }
 
+        byte[] keyBytes;
+
         try {
-            byte[] keyBytes = Decoders.BASE64.decode(secret);
-
-            if (keyBytes.length < 32) {
-                throw new IllegalStateException(
-                        "JWT secret must contain at least 256 bits (32 bytes)"
-                );
-            }
-
-            return Keys.hmacShaKeyFor(keyBytes);
-
-        } catch (IllegalArgumentException ex) {
+            keyBytes = Decoders.BASE64.decode(secret);
+        } catch (DecodingException ex) {
             throw new IllegalStateException(
                     "JWT secret must be a valid Base64-encoded key",
                     ex
             );
         }
+
+        if (keyBytes.length < 32) {
+            throw new IllegalStateException(
+                    "JWT secret must contain at least 256 bits (32 bytes)"
+            );
+        }
+
+        return Keys.hmacShaKeyFor(keyBytes);
     }
 
     public String generateToken(UserDetails userDetails) {
 
         Date now = new Date();
-        Date expiry = new Date(now.getTime() + expiration);
+
+        Date expiry = new Date(
+                now.getTime() + expiration
+        );
 
         return Jwts.builder()
                 .subject(userDetails.getUsername())
@@ -83,7 +87,8 @@ public class JwtService {
 
     public boolean isTokenValid(
             String token,
-            UserDetails userDetails) {
+            UserDetails userDetails
+    ) {
 
         String username = extractUsername(token);
 
