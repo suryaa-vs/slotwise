@@ -1,6 +1,6 @@
 
 package com.suryaa.slotwise;
-
+import com.suryaa.slotwise.dto.AppointmentResponse;
 import com.suryaa.slotwise.dto.CreateAppointmentRequest;
 import com.suryaa.slotwise.entity.*;
 import com.suryaa.slotwise.exception.BusinessException;
@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
-
+import com.suryaa.slotwise.dto.RescheduleAppointmentRequest;
 @SpringBootTest
 @ActiveProfiles("test")
 class AppointmentConcurrencyIntegrationTest {
@@ -148,6 +148,120 @@ class AppointmentConcurrencyIntegrationTest {
 
             assertEquals(1, appointments.size(),
                     "Only one appointment should be saved");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void shouldPreventConcurrentReschedulingToSameSlot() throws Exception {
+        String testId = UUID.randomUUID().toString();
+
+        User patient1 = createUser(
+                "Patient One", "reschedule1-" + testId + "@test.com", Role.PATIENT);
+
+        User patient2 = createUser(
+                "Patient Two", "reschedule2-" + testId + "@test.com", Role.PATIENT);
+
+        User staff = createUser(
+                "Test Staff", "reschedule-staff-" + testId + "@test.com", Role.STAFF);
+
+        ClinicService service = new ClinicService();
+        service.setName("Reschedule Test Service " + testId);
+        service.setDescription("Reschedule concurrency test");
+        service.setDurationMinutes(30);
+        service.setPrice(new BigDecimal("500.00"));
+        service.setActive(true);
+        service = clinicServiceRepository.saveAndFlush(service);
+
+        LocalDate appointmentDate = LocalDate.now().plusDays(14);
+
+        StaffAvailability availability = new StaffAvailability();
+        availability.setStaff(staff);
+        availability.setDayOfWeek(appointmentDate.getDayOfWeek());
+        availability.setStartTime(LocalTime.of(9, 0));
+        availability.setEndTime(LocalTime.of(18, 0));
+        availability.setActive(true);
+        staffAvailabilityRepository.saveAndFlush(availability);
+
+        // Create two appointments at different times.
+        CreateAppointmentRequest booking1 = new CreateAppointmentRequest(
+                staff.getId(), service.getId(),
+                appointmentDate, LocalTime.of(9, 0));
+
+        CreateAppointmentRequest booking2 = new CreateAppointmentRequest(
+                staff.getId(), service.getId(),
+                appointmentDate, LocalTime.of(11, 0));
+
+        AppointmentResponse response1 =
+                appointmentService.createAppointment(booking1, patient1.getEmail());
+
+        AppointmentResponse response2 =
+                appointmentService.createAppointment(booking2, patient2.getEmail());
+
+        RescheduleAppointmentRequest rescheduleRequest =
+                new RescheduleAppointmentRequest(
+                        appointmentDate, LocalTime.of(10, 0));
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        try {
+            Future<Boolean> reschedule1 = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+
+                try {
+                    appointmentService.rescheduleAppointment(
+                            response1.id(), rescheduleRequest, patient1.getEmail());
+                    return true;
+                } catch (BusinessException exception) {
+                    return false;
+                }
+            });
+
+            Future<Boolean> reschedule2 = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+
+                try {
+                    appointmentService.rescheduleAppointment(
+                            response2.id(), rescheduleRequest, patient2.getEmail());
+                    return true;
+                } catch (BusinessException exception) {
+                    return false;
+                }
+            });
+
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+
+            boolean result1 = reschedule1.get(30, TimeUnit.SECONDS);
+            boolean result2 = reschedule2.get(30, TimeUnit.SECONDS);
+
+            assertNotEquals(result1, result2,
+                    "Exactly one reschedule should succeed");
+
+            List<Appointment> appointments =
+                    appointmentRepository
+                            .findByStaff_IdAndAppointmentDateAndStatusIn(
+                                    staff.getId(),
+                                    appointmentDate,
+                                    List.of(
+                                            AppointmentStatus.BOOKED,
+                                            AppointmentStatus.CONFIRMED
+                                    ));
+
+            long appointmentsAtTargetTime = appointments.stream()
+                    .filter(appointment ->
+                            appointment.getStartTime().equals(LocalTime.of(10, 0)))
+                    .count();
+
+            assertEquals(1, appointmentsAtTargetTime,
+                    "Only one appointment should occupy the target slot");
+
         } finally {
             executor.shutdownNow();
         }
