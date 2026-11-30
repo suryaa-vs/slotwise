@@ -1,700 +1,252 @@
 
 package com.suryaa.slotwise.controller;
 
+import com.suryaa.slotwise.dto.AppointmentResponse;
 import com.suryaa.slotwise.dto.CreateAppointmentRequest;
 import com.suryaa.slotwise.dto.RescheduleAppointmentRequest;
-import com.suryaa.slotwise.entity.*;
-import com.suryaa.slotwise.exception.BusinessException;
-import com.suryaa.slotwise.exception.ForbiddenException;
-import com.suryaa.slotwise.exception.ResourceNotFoundException;
-import com.suryaa.slotwise.repository.AppointmentAuditRepository;
-import com.suryaa.slotwise.repository.AppointmentRepository;
-import com.suryaa.slotwise.repository.ClinicServiceRepository;
-import com.suryaa.slotwise.repository.StaffAvailabilityRepository;
-import com.suryaa.slotwise.repository.UserRepository;
-
+import com.suryaa.slotwise.entity.AppointmentStatus;
+import com.suryaa.slotwise.security.CustomUserDetailsService;
+import com.suryaa.slotwise.security.JwtService;
 import com.suryaa.slotwise.service.AppointmentService;
+
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.util.List;
-import java.util.Optional;
+import java.util.Collections;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@ExtendWith(MockitoExtension.class)
-class AppointmentServiceTest {
+@SpringBootTest(properties = {
+        "app.jwt.secret=VGhpc0lzQURldmVsb3BtZW50T25seVNlY3JldEtleUZvclNsb3RXaXNl",
+        "app.jwt.expiration=86400000"
+})
+@ActiveProfiles("test")
+@AutoConfigureMockMvc
+class AppointmentControllerTest {
 
-    @Mock
-    private AppointmentRepository appointmentRepository;
+    @Autowired
+    private MockMvc mockMvc;
 
-    @Mock
-    private StaffAvailabilityRepository staffAvailabilityRepository;
+    @Autowired
+    private JwtService jwtService;
 
-    @Mock
-    private UserRepository userRepository;
+    @MockitoBean
+    private CustomUserDetailsService userDetailsService;
 
-    @Mock
-    private ClinicServiceRepository clinicServiceRepository;
-
-    @Mock
-    private AppointmentAuditRepository appointmentAuditRepository;
-
-    @InjectMocks
+    @MockitoBean
     private AppointmentService appointmentService;
 
+    private String patientToken;
+    private String staffToken;
 
-    // 1. Service creation
+    private static final String PATIENT_EMAIL = "patient@example.com";
+
+    @BeforeEach
+    void setUp() {
+
+        UserDetails patient = User.withUsername(PATIENT_EMAIL)
+                .password("password")
+                .authorities("ROLE_PATIENT")
+                .build();
+
+        UserDetails staff = User.withUsername("staff@example.com")
+                .password("password")
+                .authorities("ROLE_STAFF")
+                .build();
+
+        when(userDetailsService.loadUserByUsername(PATIENT_EMAIL))
+                .thenReturn(patient);
+
+        when(userDetailsService.loadUserByUsername("staff@example.com"))
+                .thenReturn(staff);
+
+        patientToken = jwtService.generateToken(patient);
+        staffToken = jwtService.generateToken(staff);
+    }
+
+    private AppointmentResponse sampleResponse() {
+        return new AppointmentResponse(
+                10L,
+                1L,
+                "Test Patient",
+                3L,
+                "Test Staff",
+                1L,
+                "General Consultation",
+                LocalDate.now().plusDays(7),
+                LocalTime.of(10, 0),
+                LocalTime.of(10, 30),
+                AppointmentStatus.BOOKED,
+                LocalDateTime.now()
+        );
+    }
 
     @Test
-    void appointmentServiceShouldBeCreated() {
-        assertNotNull(appointmentService);
+    void createAppointment_withoutToken_shouldReturn401() throws Exception {
+
+        mockMvc.perform(post("/api/appointments"))
+                .andExpect(status().isUnauthorized());
     }
-
-
-    // 2. Reject overlapping appointment
 
     @Test
-    void createAppointment_shouldRejectOverlappingSlot() {
+    void createAppointment_withStaffToken_shouldReturn403() throws Exception {
 
-        LocalDate date = LocalDate.now().plusDays(7);
-        LocalTime time = LocalTime.of(10, 0);
+        mockMvc.perform(post("/api/appointments")
+                        .header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "staffId": 3,
+                                  "serviceId": 1,
+                                  "appointmentDate": "2026-12-10",
+                                  "startTime": "10:00:00"
+                                }
+                                """))
+                .andExpect(status().isForbidden());
 
-        User patient = createPatient();
-        User staff = createStaff();
-        ClinicService service = createService();
-
-        mockBookingDetails(patient, staff, service, date);
-
-        when(appointmentRepository.existsOverlappingAppointment(
-                eq(3L), eq(date), eq(time),
-                eq(time.plusMinutes(30)), anyList()
-        )).thenReturn(true);
-
-        assertThrows(BusinessException.class,
-                () -> appointmentService.createAppointment(
-                        createRequest(date, time), "patient@example.com"));
-
-        verify(appointmentRepository, never()).save(any());
+        verifyNoInteractions(appointmentService);
     }
-
-
-    // 3. Successful appointment creation
 
     @Test
-    void createAppointment_shouldCreateSuccessfully() {
+    void createAppointment_withPatientToken_shouldReturn201() throws Exception {
 
-        LocalDate date = LocalDate.now().plusDays(7);
-        LocalTime time = LocalTime.of(10, 0);
+        when(appointmentService.createAppointment(
+                any(CreateAppointmentRequest.class),
+                eq(PATIENT_EMAIL)))
+                .thenReturn(sampleResponse());
 
-        User patient = createPatient();
-        User staff = createStaff();
-        ClinicService service = createService();
+        mockMvc.perform(post("/api/appointments")
+                        .header("Authorization", "Bearer " + patientToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "staffId": 3,
+                                  "serviceId": 1,
+                                  "appointmentDate": "2026-12-10",
+                                  "startTime": "10:00:00"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.status").value("BOOKED"));
 
-        mockBookingDetails(patient, staff, service, date);
-
-        when(appointmentRepository.existsOverlappingAppointment(
-                eq(3L), eq(date), eq(time),
-                eq(time.plusMinutes(30)), anyList()
-        )).thenReturn(false);
-
-        when(appointmentRepository.save(any(Appointment.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
-        var response = appointmentService.createAppointment(
-                createRequest(date, time), "patient@example.com");
-
-        assertNotNull(response);
-
-        verify(appointmentRepository).save(any(Appointment.class));
-        verify(appointmentAuditRepository).save(any(AppointmentAudit.class));
+        verify(appointmentService).createAppointment(
+                any(CreateAppointmentRequest.class),
+                eq(PATIENT_EMAIL));
     }
-
-
-    // 4. Patient not found
 
     @Test
-    void createAppointment_shouldRejectWhenPatientNotFound() {
+    void createAppointment_withMissingFields_shouldReturn400() throws Exception {
 
-        LocalDate date = LocalDate.now().plusDays(7);
+        mockMvc.perform(post("/api/appointments")
+                        .header("Authorization", "Bearer " + patientToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "staffId": 3,
+                                  "serviceId": 1
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
 
-        when(userRepository.findByEmail("unknown@example.com"))
-                .thenReturn(Optional.empty());
-
-        assertThrows(ResourceNotFoundException.class,
-                () -> appointmentService.createAppointment(
-                        createRequest(date, LocalTime.of(10, 0)),
-                        "unknown@example.com"));
-
-        verify(userRepository, never()).findByIdWithLock(anyLong());
+        verifyNoInteractions(appointmentService);
     }
-
-
-    // 5. Inactive patient
 
     @Test
-    void createAppointment_shouldRejectInactivePatient() {
+    void cancelAppointment_withPatientToken_shouldReturn200() throws Exception {
 
-        User patient = createPatient();
-        patient.setActive(false);
+        when(appointmentService.cancelAppointment(10L, PATIENT_EMAIL))
+                .thenReturn(sampleResponse());
 
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
+        mockMvc.perform(patch("/api/appointments/10/cancel")
+                        .header("Authorization", "Bearer " + patientToken))
+                .andExpect(status().isOk());
 
-        assertThrows(BusinessException.class,
-                () -> appointmentService.createAppointment(
-                        createRequest(LocalDate.now().plusDays(7),
-                                LocalTime.of(10, 0)),
-                        "patient@example.com"));
-
-        verify(userRepository, never()).findByIdWithLock(anyLong());
+        verify(appointmentService)
+                .cancelAppointment(10L, PATIENT_EMAIL);
     }
-
-
-    // 6. Inactive staff
 
     @Test
-    void createAppointment_shouldRejectInactiveStaff() {
+    void rescheduleAppointment_withPatientToken_shouldReturn200() throws Exception {
 
-        LocalDate date = LocalDate.now().plusDays(7);
+        when(appointmentService.rescheduleAppointment(
+                eq(10L),
+                any(RescheduleAppointmentRequest.class),
+                eq(PATIENT_EMAIL)))
+                .thenReturn(sampleResponse());
 
-        User patient = createPatient();
-        User staff = createStaff();
-        staff.setActive(false);
+        mockMvc.perform(patch("/api/appointments/10/reschedule")
+                        .header("Authorization", "Bearer " + patientToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "appointmentDate": "2026-12-12",
+                                  "startTime": "11:00:00"
+                                }
+                                """))
+                .andExpect(status().isOk());
 
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(userRepository.findByIdWithLock(3L))
-                .thenReturn(Optional.of(staff));
-
-        assertThrows(BusinessException.class,
-                () -> appointmentService.createAppointment(
-                        createRequest(date, LocalTime.of(10, 0)),
-                        "patient@example.com"));
-
-        verify(clinicServiceRepository, never()).findById(anyLong());
+        verify(appointmentService).rescheduleAppointment(
+                eq(10L),
+                any(RescheduleAppointmentRequest.class),
+                eq(PATIENT_EMAIL));
     }
-
-
-    // 7. Inactive service
 
     @Test
-    void createAppointment_shouldRejectInactiveService() {
+    void getMyAppointments_withoutToken_shouldReturn401() throws Exception {
 
-        LocalDate date = LocalDate.now().plusDays(7);
-
-        User patient = createPatient();
-        User staff = createStaff();
-        ClinicService service = createService();
-        service.setActive(false);
-
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(userRepository.findByIdWithLock(3L))
-                .thenReturn(Optional.of(staff));
-
-        when(clinicServiceRepository.findById(1L))
-                .thenReturn(Optional.of(service));
-
-        assertThrows(BusinessException.class,
-                () -> appointmentService.createAppointment(
-                        createRequest(date, LocalTime.of(10, 0)),
-                        "patient@example.com"));
-
-        verify(appointmentRepository, never()).save(any());
+        mockMvc.perform(get("/api/appointments/my"))
+                .andExpect(status().isUnauthorized());
     }
-
-
-    // 8. Outside staff availability
 
     @Test
-    void createAppointment_shouldRejectOutsideAvailability() {
+    void getMyAppointments_shouldUseDefaultPageSize10() throws Exception {
 
-        LocalDate date = LocalDate.now().plusDays(7);
+        when(appointmentService.getPatientAppointments(
+                eq(PATIENT_EMAIL), any(Pageable.class)))
+                .thenReturn(Page.empty());
 
-        User patient = createPatient();
-        User staff = createStaff();
-        ClinicService service = createService();
+        mockMvc.perform(get("/api/appointments/my")
+                        .header("Authorization", "Bearer " + patientToken))
+                .andExpect(status().isOk());
 
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(userRepository.findByIdWithLock(3L))
-                .thenReturn(Optional.of(staff));
-
-        when(clinicServiceRepository.findById(1L))
-                .thenReturn(Optional.of(service));
-
-        when(staffAvailabilityRepository
-                .findByStaff_IdAndDayOfWeekAndActiveTrue(
-                        3L, date.getDayOfWeek()))
-                .thenReturn(List.of());
-
-        assertThrows(BusinessException.class,
-                () -> appointmentService.createAppointment(
-                        createRequest(date, LocalTime.of(10, 0)),
-                        "patient@example.com"));
-
-        verify(appointmentRepository, never()).save(any());
+        verify(appointmentService).getPatientAppointments(
+                eq(PATIENT_EMAIL),
+                argThat(pageable -> pageable.getPageSize() == 10));
     }
-
-
-    // 9. Reject past or today's appointment
 
     @Test
-    void createAppointment_shouldRejectNonFutureDate() {
+    void getMyAppointments_shouldLimitPageSizeTo50() throws Exception {
 
-        LocalDate date = LocalDate.now();
+        when(appointmentService.getPatientAppointments(
+                eq(PATIENT_EMAIL), any(Pageable.class)))
+                .thenReturn(Page.empty());
 
-        User patient = createPatient();
-        User staff = createStaff();
-        ClinicService service = createService();
+        mockMvc.perform(get("/api/appointments/my")
+                        .param("size", "500")
+                        .header("Authorization", "Bearer " + patientToken))
+                .andExpect(status().isOk());
 
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(userRepository.findByIdWithLock(3L))
-                .thenReturn(Optional.of(staff));
-
-        when(clinicServiceRepository.findById(1L))
-                .thenReturn(Optional.of(service));
-
-        assertThrows(BusinessException.class,
-                () -> appointmentService.createAppointment(
-                        createRequest(date, LocalTime.of(10, 0)),
-                        "patient@example.com"));
-
-        verify(staffAvailabilityRepository, never())
-                .findByStaff_IdAndDayOfWeekAndActiveTrue(anyLong(), any());
-
-        verify(appointmentRepository, never()).save(any());
+        verify(appointmentService).getPatientAppointments(
+                eq(PATIENT_EMAIL),
+                argThat(pageable -> pageable.getPageSize() == 50));
     }
-
-
-    // HELPER METHODS
-
-    private User createPatient() {
-        User patient = new User();
-        patient.setId(1L);
-        patient.setFullName("Test Patient");
-        patient.setRole(Role.PATIENT);
-        patient.setActive(true);
-        return patient;
-    }
-
-    private User createStaff() {
-        User staff = new User();
-        staff.setId(3L);
-        staff.setFullName("Test Staff");
-        staff.setRole(Role.STAFF);
-        staff.setActive(true);
-        return staff;
-    }
-
-    private ClinicService createService() {
-        ClinicService service = new ClinicService();
-        service.setId(1L);
-        service.setName("General Consultation");
-        service.setDurationMinutes(30);
-        service.setActive(true);
-        return service;
-    }
-
-    private StaffAvailability createAvailability(
-            User staff, LocalDate date) {
-
-        StaffAvailability availability = new StaffAvailability();
-        availability.setStaff(staff);
-        availability.setDayOfWeek(date.getDayOfWeek());
-        availability.setStartTime(LocalTime.of(9, 0));
-        availability.setEndTime(LocalTime.of(17, 0));
-        availability.setActive(true);
-
-        return availability;
-    }
-
-    private CreateAppointmentRequest createRequest(
-            LocalDate date, LocalTime time) {
-
-        return new CreateAppointmentRequest(3L, 1L, date, time);
-    }
-
-    private void mockBookingDetails(
-            User patient,
-            User staff,
-            ClinicService service,
-            LocalDate date) {
-
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(userRepository.findByIdWithLock(3L))
-                .thenReturn(Optional.of(staff));
-
-        when(clinicServiceRepository.findById(1L))
-                .thenReturn(Optional.of(service));
-
-        when(staffAvailabilityRepository
-                .findByStaff_IdAndDayOfWeekAndActiveTrue(
-                        3L, date.getDayOfWeek()))
-                .thenReturn(List.of(createAvailability(staff, date)));
-    }
-
-
-    // 10. Successful appointment cancellation
-
-    @Test
-    void cancelAppointment_shouldCancelSuccessfully() {
-
-        User patient = createPatient();
-        Appointment appointment = createTestAppointment(patient);
-
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(appointmentRepository.findById(10L))
-                .thenReturn(Optional.of(appointment));
-
-        when(appointmentRepository.save(any(Appointment.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
-        var response = appointmentService.cancelAppointment(
-                10L, "patient@example.com");
-
-        assertEquals(AppointmentStatus.CANCELLED, response.status());
-
-        verify(appointmentRepository).save(appointment);
-        verify(appointmentAuditRepository).save(any(AppointmentAudit.class));
-    }
-
-
-    // 11. Reject cancellation by another patient
-
-    @Test
-    void cancelAppointment_shouldRejectDifferentPatient() {
-
-        User patient = createPatient();
-
-        User anotherPatient = new User();
-        anotherPatient.setId(2L);
-        anotherPatient.setFullName("Another Patient");
-        anotherPatient.setRole(Role.PATIENT);
-        anotherPatient.setActive(true);
-
-        Appointment appointment = createTestAppointment(patient);
-
-        when(userRepository.findByEmail("another@example.com"))
-                .thenReturn(Optional.of(anotherPatient));
-
-        when(appointmentRepository.findById(10L))
-                .thenReturn(Optional.of(appointment));
-
-        assertThrows(ForbiddenException.class,
-                () -> appointmentService.cancelAppointment(
-                        10L, "another@example.com"));
-
-        verify(appointmentRepository, never()).save(any());
-    }
-
-
-    // 12. Reject cancellation of already cancelled appointment
-
-    @Test
-    void cancelAppointment_shouldRejectAlreadyCancelledAppointment() {
-
-        User patient = createPatient();
-        Appointment appointment = createTestAppointment(patient);
-        appointment.setStatus(AppointmentStatus.CANCELLED);
-
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(appointmentRepository.findById(10L))
-                .thenReturn(Optional.of(appointment));
-
-        assertThrows(BusinessException.class,
-                () -> appointmentService.cancelAppointment(
-                        10L, "patient@example.com"));
-
-        verify(appointmentRepository, never()).save(any());
-    }
-
-
-    // 13. Successful appointment rescheduling
-
-    @Test
-    void rescheduleAppointment_shouldRescheduleSuccessfully() {
-
-        User patient = createPatient();
-        User staff = createStaff();
-
-        Appointment appointment = createTestAppointment(patient);
-
-        LocalDate newDate = LocalDate.now().plusDays(10);
-        LocalTime newTime = LocalTime.of(11, 0);
-
-        StaffAvailability availability =
-                createAvailability(staff, newDate);
-
-        RescheduleAppointmentRequest request =
-                new RescheduleAppointmentRequest(newDate, newTime);
-
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(appointmentRepository.findById(10L))
-                .thenReturn(Optional.of(appointment));
-
-        when(userRepository.findByIdWithLock(3L))
-                .thenReturn(Optional.of(staff));
-
-        when(staffAvailabilityRepository
-                .findByStaff_IdAndDayOfWeekAndActiveTrue(
-                        3L, newDate.getDayOfWeek()))
-                .thenReturn(List.of(availability));
-
-        when(appointmentRepository.existsOverlappingAppointmentExcludingId(
-                eq(3L),
-                eq(newDate),
-                eq(newTime),
-                eq(newTime.plusMinutes(30)),
-                anyList(),
-                eq(10L)
-        )).thenReturn(false);
-
-        when(appointmentRepository.save(any(Appointment.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
-        var response = appointmentService.rescheduleAppointment(
-                10L, request, "patient@example.com");
-
-        assertEquals(newDate, response.appointmentDate());
-        assertEquals(newTime, response.startTime());
-        assertEquals(AppointmentStatus.BOOKED, response.status());
-
-        verify(appointmentRepository).save(appointment);
-        verify(appointmentAuditRepository).save(any(AppointmentAudit.class));
-    }
-
-
-    // 14. Reject rescheduling to an occupied slot
-
-    @Test
-    void rescheduleAppointment_shouldRejectOverlappingSlot() {
-
-        User patient = createPatient();
-        User staff = createStaff();
-
-        Appointment appointment = createTestAppointment(patient);
-
-        LocalDate newDate = LocalDate.now().plusDays(10);
-        LocalTime newTime = LocalTime.of(11, 0);
-
-        StaffAvailability availability =
-                createAvailability(staff, newDate);
-
-        RescheduleAppointmentRequest request =
-                new RescheduleAppointmentRequest(newDate, newTime);
-
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(appointmentRepository.findById(10L))
-                .thenReturn(Optional.of(appointment));
-
-        when(userRepository.findByIdWithLock(3L))
-                .thenReturn(Optional.of(staff));
-
-        when(staffAvailabilityRepository
-                .findByStaff_IdAndDayOfWeekAndActiveTrue(
-                        3L, newDate.getDayOfWeek()))
-                .thenReturn(List.of(availability));
-
-        when(appointmentRepository.existsOverlappingAppointmentExcludingId(
-                eq(3L),
-                eq(newDate),
-                eq(newTime),
-                eq(newTime.plusMinutes(30)),
-                anyList(),
-                eq(10L)
-        )).thenReturn(true);
-
-        assertThrows(BusinessException.class,
-                () -> appointmentService.rescheduleAppointment(
-                        10L, request, "patient@example.com"));
-
-        verify(appointmentRepository, never()).save(any());
-        verify(appointmentAuditRepository, never()).save(any());
-    }
-
-
-    // Helper method for cancellation and rescheduling tests
-
-    private Appointment createTestAppointment(User patient) {
-
-        Appointment appointment = new Appointment();
-
-        appointment.setId(10L);
-        appointment.setPatient(patient);
-        appointment.setStaff(createStaff());
-        appointment.setService(createService());
-        appointment.setAppointmentDate(LocalDate.now().plusDays(7));
-        appointment.setStartTime(LocalTime.of(10, 0));
-        appointment.setEndTime(LocalTime.of(10, 30));
-        appointment.setStatus(AppointmentStatus.BOOKED);
-
-        return appointment;
-    }
-
-
-    // 15. Get paginated patient appointment history
-
-    @Test
-    void getPatientAppointments_shouldReturnHistory() {
-
-        User patient = createPatient();
-        Appointment appointment = createTestAppointment(patient);
-
-        Pageable pageable = PageRequest.of(0, 10);
-
-        Page<Appointment> appointmentPage =
-                new PageImpl<>(List.of(appointment), pageable, 1);
-
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(appointmentRepository.findByPatient_Id(1L, pageable))
-                .thenReturn(appointmentPage);
-
-        var response = appointmentService.getPatientAppointments(
-                "patient@example.com", pageable);
-
-        assertEquals(1, response.getTotalElements());
-        assertEquals(1, response.getContent().size());
-        assertEquals(10, response.getSize());
-
-        verify(appointmentRepository).findByPatient_Id(1L, pageable);
-    }
-
-
-    // 16. Reject history request when patient not found
-
-    @Test
-    void getPatientAppointments_shouldRejectUnknownPatient() {
-
-        Pageable pageable = PageRequest.of(0, 10);
-
-        when(userRepository.findByEmail("unknown@example.com"))
-                .thenReturn(Optional.empty());
-
-        assertThrows(ResourceNotFoundException.class,
-                () -> appointmentService.getPatientAppointments(
-                        "unknown@example.com", pageable));
-
-        verify(appointmentRepository, never())
-                .findByPatient_Id(anyLong(), any(Pageable.class));
-    }
-
-
-    // 17. Reject cancellation when appointment not found
-
-    @Test
-    void cancelAppointment_shouldRejectUnknownAppointment() {
-
-        User patient = createPatient();
-
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(appointmentRepository.findById(99L))
-                .thenReturn(Optional.empty());
-
-        assertThrows(ResourceNotFoundException.class,
-                () -> appointmentService.cancelAppointment(
-                        99L, "patient@example.com"));
-
-        verify(appointmentRepository, never()).save(any());
-    }
-
-
-    // 18. Reject rescheduling by another patient
-
-    @Test
-    void rescheduleAppointment_shouldRejectDifferentPatient() {
-
-        User patient = createPatient();
-
-        User anotherPatient = new User();
-        anotherPatient.setId(2L);
-        anotherPatient.setFullName("Another Patient");
-        anotherPatient.setRole(Role.PATIENT);
-        anotherPatient.setActive(true);
-
-        Appointment appointment = createTestAppointment(patient);
-
-        LocalDate newDate = LocalDate.now().plusDays(10);
-
-        RescheduleAppointmentRequest request =
-                new RescheduleAppointmentRequest(
-                        newDate, LocalTime.of(11, 0));
-
-        when(userRepository.findByEmail("another@example.com"))
-                .thenReturn(Optional.of(anotherPatient));
-
-        when(appointmentRepository.findById(10L))
-                .thenReturn(Optional.of(appointment));
-
-        assertThrows(ForbiddenException.class,
-                () -> appointmentService.rescheduleAppointment(
-                        10L, request, "another@example.com"));
-
-        verify(userRepository, never()).findByIdWithLock(anyLong());
-        verify(appointmentRepository, never()).save(any());
-    }
-
-
-    // 19. Reject rescheduling of cancelled appointment
-
-    @Test
-    void rescheduleAppointment_shouldRejectCancelledAppointment() {
-
-        User patient = createPatient();
-
-        Appointment appointment = createTestAppointment(patient);
-        appointment.setStatus(AppointmentStatus.CANCELLED);
-
-        LocalDate newDate = LocalDate.now().plusDays(10);
-
-        RescheduleAppointmentRequest request =
-                new RescheduleAppointmentRequest(
-                        newDate, LocalTime.of(11, 0));
-
-        when(userRepository.findByEmail("patient@example.com"))
-                .thenReturn(Optional.of(patient));
-
-        when(appointmentRepository.findById(10L))
-                .thenReturn(Optional.of(appointment));
-
-        assertThrows(BusinessException.class,
-                () -> appointmentService.rescheduleAppointment(
-                        10L, request, "patient@example.com"));
-
-        verify(userRepository, never()).findByIdWithLock(anyLong());
-        verify(appointmentRepository, never()).save(any());
-    }
-
 }
