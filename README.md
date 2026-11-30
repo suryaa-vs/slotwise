@@ -4,29 +4,29 @@ A secure, role-based appointment booking backend built using Java 21, Spring Boo
 
 ## Overview
 
-SlotWise is an appointment management platform designed for clinics and diagnostic labs. It allows patients to book, cancel, reschedule, and view appointments while enabling administrators and staff to manage services and availability.
+SlotWise is an appointment management platform designed for clinics and diagnostic labs. It allows patients to book, cancel, reschedule, and view appointments while enabling administrators to manage staff, services, and availability.
 
-The application focuses on secure authentication, role-based access control, appointment conflict prevention, and audit logging.
+The application focuses on secure authentication, role-based access control, appointment conflict prevention, concurrency handling, and audit logging.
 
 ## Key Features
 
-- JWT-based user authentication and authorization
+- JWT-based authentication and authorization
 - Role-based access control (ADMIN, STAFF, PATIENT)
 - Patient registration and login
 - Admin-managed staff and clinic services
 - Staff availability management
-- Appointment booking and cancellation
-- Appointment rescheduling
-- Patient appointment history
+- Appointment booking, cancellation, and rescheduling
+- Patient appointment history with pagination
 - Appointment conflict detection
 - Concurrent booking protection using pessimistic database locking
-- Appointment status audit logging
+- Optimistic locking for appointment updates
+- Appointment status and rescheduling audit logging
+- Login brute-force protection with temporary account lockout
 - Centralized exception handling
-- REST API documentation using Swagger
+- Swagger / OpenAPI documentation
 - Database version management using Flyway
-- Paginated patient appointment history with a maximum page size of 50
-- Appointment audit history with old and new booking details
 - Automated CI workflow using GitHub Actions
+- Docker-based application deployment
 
 ## Technology Stack
 
@@ -40,18 +40,20 @@ The application focuses on secure authentication, role-based access control, app
 | Migrations | Flyway |
 | Testing | JUnit 5, Mockito, Spring Boot Test |
 | API Documentation | Swagger / OpenAPI |
+| Monitoring | Spring Boot Actuator |
+| Containerization | Docker, Docker Compose |
 | Build Tool | Maven |
 
 ## User Roles
 
 ### ADMIN
-- Create and manage staff accounts
-- Create and deactivate clinic services
+- Create staff accounts
+- Manage clinic services
 - Configure staff availability
 - Access administrator-protected operations
 
 ### STAFF
-- Staff account and availability management within the configured role permissions
+- Staff account and availability management within configured role permissions
 
 ### PATIENT
 - Register and log in
@@ -66,14 +68,14 @@ The application focuses on secure authentication, role-based access control, app
 SlotWise prevents overlapping appointments for the same staff member.
 
 The booking workflow uses:
-1. A database transaction.
+
+1. Database transactions.
 2. Pessimistic locking on the staff record.
 3. Staff availability validation.
 4. Existing appointment overlap checks.
 5. Appointment persistence and audit logging.
 
-This protects the booking workflow against concurrent requests attempting to reserve conflicting time slots.
-
+Optimistic locking is also used to protect appointment updates against stale concurrent modifications.
 
 ## Security
 
@@ -82,11 +84,11 @@ This protects the booking workflow against concurrent requests attempting to res
 - Role-based endpoint protection.
 - Method-level authorization using `@PreAuthorize`.
 - Inactive user accounts cannot authenticate using JWT.
+- Failed login attempts trigger a temporary account lockout.
 - Unauthorized requests return HTTP 401.
 - Authenticated users without sufficient permissions receive HTTP 403.
-- Sensitive configuration is supplied through environment variables.
-- Database credentials and JWT secrets must not be committed to Git.
-
+- JWT secrets and database credentials are supplied through environment variables.
+- Sensitive configuration must never be committed to Git.
 
 ## Main API Endpoints
 
@@ -105,138 +107,150 @@ This protects the booking workflow against concurrent requests attempting to res
 | GET | `/api/appointments/my` | View patient appointment history |
 | PATCH | `/api/appointments/{appointmentId}/reschedule` | Reschedule appointment (PATIENT) |
 
+## Prerequisites
 
-## Testing
+- Java 21
+- MySQL 8 (for local setup)
+- Docker Desktop (for Docker setup)
+- Git
 
-The project includes unit and integration tests covering:
-
-- Authentication and registration business logic
-- Appointment service business logic
-- Appointment controller endpoints
-- JWT service functionality
-- JWT authentication filter
-- Security configuration
-- Role-based authorization
-- Unauthorized and forbidden access scenarios
-- Concurrent appointment booking protection
-
-Run the complete test suite:
-
-**Windows PowerShell**
-```powershell
-.\mvnw.cmd clean test
-```
-
-**Linux / macOS**
-```bash
-./mvnw clean test
-```
-
-
-Run the complete test suite:
-
-```bash
-.\mvnw.cmd clean test
-```
-
-On Windows PowerShell:
-
-```powershell
-.\mvnw.cmd clean test
-```
+Maven is optional because the Maven Wrapper is included.
 
 ## Local Setup
 
-### Prerequisites
-
-- Java 21
-- MySQL 8
-- Maven (optional; Maven Wrapper is included)
-
-### Steps
-
-1. Clone the repository:
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/suryaa-vs/slotwise.git
-```
-
-2. Navigate to the project directory:
-
-```bash
 cd slotwise
 ```
 
-3. Create a MySQL database:
+### 2. Create the database
 
 ```sql
 CREATE DATABASE slotwise_dbs;
 ```
 
-4. Configure your local database connection and JWT settings in `application-test.properties`.
+### 3. Configure environment variables
 
-5. Run the application:
+Configure the following environment variables before starting the application:
 
-```bash
-.\mvnw.cmd spring-boot:run
-```
+- `SPRING_DATASOURCE_URL`
+- `SPRING_DATASOURCE_USERNAME`
+- `SPRING_DATASOURCE_PASSWORD`
+- `APP_JWT_SECRET`
+- `APP_JWT_EXPIRATION`
 
-On Windows:
+Use a strong Base64-encoded JWT secret containing at least 32 random bytes.
+
+Do not commit actual credentials or secrets.
+
+### 4. Run the application
+
+Windows PowerShell:
 
 ```powershell
 .\mvnw.cmd spring-boot:run
 ```
 
-6. Access the health endpoint:
+Linux / macOS:
+
+```bash
+./mvnw spring-boot:run
+```
+
+### 5. Health endpoint
+
+Application health:
 
 ```text
 http://localhost:8080/api/health
 ```
 
-### API Documentation
+Actuator health:
+
+```text
+http://localhost:8080/actuator/health
+```
+
+## Docker Setup
+
+### 1. Configure environment variables
+
+Create a local `.env` file in the project root using `.env.example` as a reference.
+
+Provide values for:
+
+- `DB_PASSWORD`
+- `MYSQL_ROOT_PASSWORD`
+- `APP_JWT_SECRET`
+- `APP_JWT_EXPIRATION`
+
+Keep `.env` private. Never commit it to Git.
+
+### 2. Start the application
+
+```powershell
+docker compose up --build -d
+```
+
+### 3. Check container status
+
+```powershell
+docker compose ps
+```
+
+### 4. View application logs
+
+```powershell
+docker compose logs -f app
+```
+
+### 5. Stop the application
+
+```powershell
+docker compose down
+```
+
+To remove the database volume as well:
+
+```powershell
+docker compose down -v
+```
+
+**Warning:** Removing volumes permanently deletes the persisted MySQL data.
+
+## Testing
+
+Run the complete test suite:
+
+Windows PowerShell:
+
+```powershell
+.\mvnw.cmd clean test
+```
+
+Linux / macOS:
+
+```bash
+./mvnw clean test
+```
+
+The project includes tests for authentication, appointment services, controllers, JWT functionality, authorization, and concurrent appointment booking.
+
+## Database Migrations
+
+Flyway manages database schema changes and applies versioned migrations during application startup.
+
+Hibernate schema management is configured with validation rather than automatic schema modification.
+
+## API Documentation
 
 Once the application is running, access Swagger UI:
 
 ```text
 http://localhost:8080/swagger-ui/index.html
 ```
-
-## Docker Setup
-
-### Prerequisites
-- Docker Desktop
-
-### Build the application
-
-On Windows PowerShell:
-
-```powershell
-.\mvnw.cmd clean package -DskipTests
-```
-
-### Build Docker image
-
-```powershell
-docker build -t slotwise .
-```
-
-### Run Docker container
-
-```powershell
-docker run -p 8080:8080 slotwise
-```
-
-The application will be available at:
-
-```text
-http://localhost:8080
-```
-
-Note: Configure the required database connection and JWT environment variables before running the container. Ensure MySQL is accessible from the container.
-
-## Database Migrations
-
-Flyway manages database schema changes and applies versioned migrations during application startup.
 
 ## Repository
 
@@ -245,4 +259,3 @@ Flyway manages database schema changes and applies versioned migrations during a
 ---
 
 **SlotWise – Smart Appointment & Reservation Platform**
-
