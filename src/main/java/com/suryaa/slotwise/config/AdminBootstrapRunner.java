@@ -1,10 +1,10 @@
-
 package com.suryaa.slotwise.config;
 
 import com.suryaa.slotwise.entity.Role;
 import com.suryaa.slotwise.entity.User;
 import com.suryaa.slotwise.repository.UserRepository;
 
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -15,6 +15,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+
+
+import org.springframework.util.StringUtils;
 @Component
 @ConditionalOnProperty(
         name = "app.bootstrap-admin.enabled",
@@ -71,7 +74,9 @@ public class AdminBootstrapRunner implements CommandLineRunner {
             );
         }
 
-        var existingUser = userRepository.findByEmail(adminEmail);
+        String normalizedEmail = adminEmail.trim().toLowerCase(Locale.ROOT);
+
+        var existingUser = userRepository.findByEmail(normalizedEmail);
 
         if (existingUser.isPresent()) {
 
@@ -87,8 +92,8 @@ public class AdminBootstrapRunner implements CommandLineRunner {
 
         User admin = new User();
 
-        admin.setFullName(adminName);
-        admin.setEmail(adminEmail);
+        admin.setFullName(adminName.trim());
+        admin.setEmail(normalizedEmail);
         admin.setPassword(passwordEncoder.encode(adminPassword));
         admin.setRole(Role.ADMIN);
         admin.setActive(true);

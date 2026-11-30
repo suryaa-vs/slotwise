@@ -1,6 +1,8 @@
-
 package com.suryaa.slotwise.exception;
 
+import com.suryaa.slotwise.dto.ApiErrorResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.dao.ConcurrencyFailureException;
 import com.suryaa.slotwise.dto.ApiErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -215,6 +217,21 @@ public class GlobalExceptionHandler {
         return buildResponse(
                 status,
                 message,
+                request.getRequestURI(),
+                Map.of()
+        );
+    }
+
+
+    // CONCURRENT MODIFICATION / LOCK FAILURE - 409
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ResponseEntity<ApiErrorResponse> handleConcurrencyFailure(
+            ConcurrencyFailureException ex,
+            HttpServletRequest request) {
+
+        return buildResponse(
+                HttpStatus.CONFLICT,
+                "This record was modified by another request. Please retry.",
                 request.getRequestURI(),
                 Map.of()
         );
