@@ -55,8 +55,9 @@ The application focuses on secure authentication, role-based access control, app
 
 ### STAFF
 
-- Access staff-specific operations permitted by the assigned role
-- View staff availability where authorized
+- Staff accounts can be booked for appointments.
+- Administrators manage staff availability.
+- Staff-specific API endpoints are not implemented yet.
 
 ### PATIENT
 
