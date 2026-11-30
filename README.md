@@ -1,10 +1,10 @@
 # SlotWise – Smart Appointment & Reservation Platform
 
-A secure, role-based clinic appointment booking backend built using Java 21, Spring Boot, and MySQL.
+A secure, role-based appointment booking backend built using Java 21, Spring Boot, Spring Security, JWT, and MySQL.
 
 ## Overview
 
-SlotWise is an appointment management platform designed for clinics and diagnostic labs. It allows patients to book, cancel, reschedule, and view appointments while enabling administrators to manage staff, clinic services, and availability.
+SlotWise is an appointment management platform designed for clinics and diagnostic labs. It allows patients to book, cancel, reschedule, and view appointments while enabling administrators to manage staff, services, and availability.
 
 The application focuses on secure authentication, role-based access control, appointment conflict prevention, concurrency handling, and audit logging.
 
@@ -30,15 +30,14 @@ The application focuses on secure authentication, role-based access control, app
 
 ## Technology Stack
 
-| Component | Technology |
+| Category | Technology |
 |---|---|
 | Language | Java 21 |
-| Backend Framework | Spring Boot 4.2.0 |
-| Security | Spring Security |
-| Authentication | JWT |
+| Backend | Spring Boot |
+| Security | Spring Security, JWT |
 | Database | MySQL 8 |
-| ORM | Spring Data JPA / Hibernate |
-| Database Migrations | Flyway |
+| ORM | Spring Data JPA, Hibernate |
+| Migrations | Flyway |
 | Testing | JUnit 5, Mockito, Spring Boot Test |
 | API Documentation | Swagger / OpenAPI |
 | Monitoring | Spring Boot Actuator |
@@ -62,12 +61,13 @@ The application focuses on secure authentication, role-based access control, app
 ### PATIENT
 
 - Register and log in
+- View available clinic services
 - Book appointments
-- View personal appointment history
 - Cancel appointments
 - Reschedule appointments
+- View appointment history
 
-## Appointment Concurrency Handling
+## Appointment Booking & Concurrency Handling
 
 SlotWise prevents overlapping appointments for the same staff member.
 
@@ -96,17 +96,20 @@ Optimistic locking is also used to protect appointment updates against stale con
 
 ## Main API Endpoints
 
-| Method | Endpoint | Description |
+| Method | Endpoint | Purpose |
 |---|---|---|
+| POST | `/api/auth/register` | Patient registration |
+| POST | `/api/auth/login` | User login |
 | POST | `/api/auth/staff` | Create staff account (ADMIN) |
-| POST | `/api/services` | Create clinic service (ADMIN) |
+| POST | `/api/services` | Create service (ADMIN) |
+| GET | `/api/services` | List services |
 | PATCH | `/api/services/{serviceId}/deactivate` | Deactivate service (ADMIN) |
 | POST | `/api/staff/availability` | Configure staff availability (ADMIN) |
 | GET | `/api/staff/{staffId}/availability` | View staff availability |
+| POST | `/api/appointments` | Book appointment (PATIENT) |
+| PATCH | `/api/appointments/{appointmentId}/cancel` | Cancel appointment (PATIENT) |
 | GET | `/api/appointments/my` | View patient appointment history |
 | PATCH | `/api/appointments/{appointmentId}/reschedule` | Reschedule appointment (PATIENT) |
-
-For the complete API specification, use Swagger UI after starting the application.
 
 ## Prerequisites
 
@@ -128,8 +131,6 @@ cd slotwise
 
 ### 2. Create the database
 
-Create a MySQL database:
-
 ```sql
 CREATE DATABASE slotwise_dbs;
 ```
@@ -146,17 +147,6 @@ Configure the following environment variables before starting the application:
 
 Use a strong Base64-encoded JWT secret containing at least 32 random bytes.
 
-For initial administrator creation, configure:
-
-- `APP_BOOTSTRAP_ADMIN_ENABLED=true`
-- `ADMIN_NAME`
-- `ADMIN_EMAIL`
-- `ADMIN_PASSWORD`
-
-The bootstrap administrator password must contain at least 12 characters.
-
-After the initial administrator account is created, disable bootstrap by setting `APP_BOOTSTRAP_ADMIN_ENABLED=false`.
-
 Do not commit actual credentials or secrets.
 
 ### 4. Run the application
@@ -164,18 +154,12 @@ Do not commit actual credentials or secrets.
 Windows CMD:
 
 ```cmd
-set "SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3306/slotwise_dbs"
-set "SPRING_DATASOURCE_USERNAME=your_database_username"
-set "SPRING_DATASOURCE_PASSWORD=your_database_password"
-set "APP_JWT_SECRET=your_base64_encoded_jwt_secret"
-set "APP_JWT_EXPIRATION=86400000"
+mvnw.cmd spring-boot:run
 ```
 
-If initial admin creation is required, also configure the bootstrap environment variables in the same CMD session.
+Windows PowerShell:
 
-Run:
-
-```cmd
+```powershell
 .\mvnw.cmd spring-boot:run
 ```
 
@@ -191,14 +175,6 @@ Application health:
 
 ```text
 http://localhost:8080/api/health
-```
-
-### 6. API Documentation
-
-Once the application is running, access Swagger UI:
-
-```text
-http://localhost:8080/swagger-ui/index.html
 ```
 
 ## Docker Setup
@@ -218,41 +194,58 @@ Provide values for:
 - `ADMIN_EMAIL`
 - `ADMIN_PASSWORD`
 
-For the initial setup, enable bootstrap and provide all three administrator values.
-
-The bootstrap administrator password must contain at least 12 characters.
-
-After the administrator account is created, set `APP_BOOTSTRAP_ADMIN_ENABLED=false` and restart the application.
-
 Keep `.env` private. Never commit it to Git.
 
-### 2. Start the application
+### 2. Bootstrap the initial administrator
 
-```bash
+For initial setup, enable administrator bootstrapping:
+
+```env
+APP_BOOTSTRAP_ADMIN_ENABLED=true
+ADMIN_NAME=Clinic Admin
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=your_strong_admin_password
+```
+
+Provide all three administrator values before starting the application.
+
+The application creates the administrator account during startup when bootstrap is enabled and no account with that email already exists.
+
+After the administrator account has been created successfully, disable bootstrap in `.env`:
+
+```env
+APP_BOOTSTRAP_ADMIN_ENABLED=false
+```
+
+Keep the administrator password private. Do not commit real credentials to GitHub.
+
+### 3. Start the application
+
+```powershell
 docker compose up --build -d
 ```
 
-### 3. Check container status
+### 4. Check container status
 
-```bash
+```powershell
 docker compose ps
 ```
 
-### 4. View application logs
+### 5. View application logs
 
-```bash
+```powershell
 docker compose logs -f app
 ```
 
-### 5. Stop the application
+### 6. Stop the application
 
-```bash
+```powershell
 docker compose down
 ```
 
 To remove the database volume as well:
 
-```bash
+```powershell
 docker compose down -v
 ```
 
@@ -265,6 +258,12 @@ Run the complete test suite:
 Windows CMD:
 
 ```cmd
+mvnw.cmd clean test
+```
+
+Windows PowerShell:
+
+```powershell
 .\mvnw.cmd clean test
 ```
 
@@ -274,18 +273,7 @@ Linux / macOS:
 ./mvnw clean test
 ```
 
-The project includes tests for:
-
-- Authentication and registration
-- Appointment service logic
-- Appointment controller endpoints
-- JWT functionality
-- Security configuration
-- Role-based authorization
-- Unauthorized and forbidden access scenarios
-- Concurrent appointment booking
-- Appointment update concurrency
-- Login account lockout
+The project includes tests for authentication, appointment services, controllers, JWT functionality, authorization, login lockout, administrator bootstrapping, and concurrent appointment booking.
 
 ## Database Migrations
 
@@ -293,15 +281,17 @@ Flyway manages database schema changes and applies versioned migrations during a
 
 Hibernate schema management is configured with validation rather than automatic schema modification.
 
-## Continuous Integration
+## API Documentation
 
-GitHub Actions is used to automate the build and test workflow.
+Once the application is running, access Swagger UI:
 
-The CI workflow uses Java 21, Maven, and a MySQL service to execute automated tests.
+```text
+http://localhost:8080/swagger-ui/index.html
+```
 
 ## Repository
 
-GitHub: https://github.com/suryaa-vs/slotwise
+[GitHub – SlotWise](https://github.com/suryaa-vs/slotwise)
 
 ---
 
