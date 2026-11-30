@@ -47,3 +47,6 @@ jobs:
       - name: Run tests
         run: ./mvnw -B test
 
+      - name: Build Docker image
+        run: docker build -t slotwise:ci .
+
