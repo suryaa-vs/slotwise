@@ -55,6 +55,9 @@ The application focuses on secure authentication, role-based access control, app
 
 ### STAFF
 
+STAFF accounts can be booked and assigned availability by an admin.
+No staff-only endpoints yet.
+
 - Staff accounts can be booked for appointments.
 - Administrators manage staff availability.
 - Staff-specific API endpoints are not implemented yet.
@@ -204,7 +207,9 @@ For initial setup, enable administrator bootstrapping:
 ```env
 APP_BOOTSTRAP_ADMIN_ENABLED=true
 ADMIN_NAME=Clinic Admin
-ADMIN_EMAIL=admin@example.com
+After the initial admin account is created, disable bootstrap
+and remove ADMIN_PASSWORD from your local .env file.
+ADMIN_EMAIL=admin-placeholder@example.invalid
 ADMIN_PASSWORD=your_strong_admin_password
 ```
 
