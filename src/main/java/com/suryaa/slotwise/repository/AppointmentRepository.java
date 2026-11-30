@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Collection;
 import java.util.List;
+import org.springframework.data.jpa.repository.EntityGraph;
 
 public interface AppointmentRepository
         extends JpaRepository<Appointment, Long> {
@@ -24,6 +25,7 @@ public interface AppointmentRepository
     );
 
     // Paginated patient appointment history
+    @EntityGraph(attributePaths = {"staff", "service"})
     Page<Appointment> findByPatient_Id(
             Long patientId,
             Pageable pageable

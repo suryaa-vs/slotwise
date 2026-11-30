@@ -21,12 +21,19 @@ import org.springframework.security.core.Authentication;
 
 import org.springframework.web.bind.annotation.*;
 import org.springframework.data.domain.PageRequest;
+import java.util.Set;
 @RestController
 @RequestMapping("/api/appointments")
 public class AppointmentController {
 
     private final AppointmentService appointmentService;
-
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
+            "appointmentDate",
+            "startTime",
+            "endTime",
+            "status",
+            "createdAt"
+    );
     public AppointmentController(
             AppointmentService appointmentService) {
         this.appointmentService = appointmentService;
@@ -84,10 +91,27 @@ public class AppointmentController {
 
         int pageSize = Math.min(pageable.getPageSize(), 50);
 
+        Sort safeSort = Sort.by(
+                pageable.getSort().stream()
+                        .filter(order ->
+                                ALLOWED_SORT_FIELDS.contains(order.getProperty()))
+                        .toList()
+        );
+
+        if (safeSort.isUnsorted()) {
+            safeSort = Sort.by(
+                    Sort.Direction.DESC, "appointmentDate"
+            ).and(Sort.by(Sort.Direction.DESC, "startTime"));
+        }
+
+        safeSort = safeSort.and(
+                Sort.by(Sort.Direction.DESC, "id")
+        );
+
         Pageable safePageable = PageRequest.of(
                 pageable.getPageNumber(),
                 pageSize,
-                pageable.getSort()
+                safeSort
         );
 
         Page<AppointmentResponse> appointments =

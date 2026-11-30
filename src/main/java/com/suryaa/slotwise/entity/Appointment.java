@@ -13,6 +13,10 @@ public class Appointment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    @Column(nullable = false)
+    private Long version = 0L;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "patient_id", nullable = false)
     private User patient;
@@ -48,6 +52,10 @@ public class Appointment {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
+    public Long getVersion() {
+        return version;
+    }
 
     public User getPatient() { return patient; }
     public void setPatient(User patient) { this.patient = patient; }

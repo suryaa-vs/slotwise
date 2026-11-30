@@ -11,12 +11,15 @@ import com.suryaa.slotwise.repository.AppointmentRepository;
 import com.suryaa.slotwise.repository.ClinicServiceRepository;
 import com.suryaa.slotwise.repository.StaffAvailabilityRepository;
 import com.suryaa.slotwise.repository.UserRepository;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Isolation;
 
+import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -30,32 +33,32 @@ public class AppointmentService {
     private final UserRepository userRepository;
     private final ClinicServiceRepository clinicServiceRepository;
     private final AppointmentAuditRepository appointmentAuditRepository;
+    private final Clock clock;
 
     public AppointmentService(
             AppointmentRepository appointmentRepository,
             StaffAvailabilityRepository staffAvailabilityRepository,
             UserRepository userRepository,
             ClinicServiceRepository clinicServiceRepository,
-            AppointmentAuditRepository appointmentAuditRepository) {
+            AppointmentAuditRepository appointmentAuditRepository,
+            Clock clock) {
 
         this.appointmentRepository = appointmentRepository;
         this.staffAvailabilityRepository = staffAvailabilityRepository;
         this.userRepository = userRepository;
         this.clinicServiceRepository = clinicServiceRepository;
         this.appointmentAuditRepository = appointmentAuditRepository;
+        this.clock = clock;
     }
-
-    // VALIDATE ACTIVE PATIENT
 
     private void validateActivePatient(User patient) {
         if (patient.getRole() != Role.PATIENT || !patient.isActive()) {
             throw new BusinessException(
-                    "Only active patients can access appointments");
+                    "Only active patients can access appointments",
+                    HttpStatus.FORBIDDEN
+            );
         }
     }
-
-
-    // CREATE APPOINTMENT
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AppointmentResponse createAppointment(
@@ -68,7 +71,9 @@ public class AppointmentService {
 
         if (patient.getRole() != Role.PATIENT || !patient.isActive()) {
             throw new BusinessException(
-                    "Only active patients can book appointments");
+                    "Only active patients can access appointments",
+                    HttpStatus.FORBIDDEN
+            );
         }
 
         User staff = userRepository.findByIdWithLock(request.staffId())
@@ -77,7 +82,9 @@ public class AppointmentService {
 
         if (staff.getRole() != Role.STAFF || !staff.isActive()) {
             throw new BusinessException(
-                    "Selected staff is not available");
+                    "Selected staff is not available",
+                    HttpStatus.CONFLICT
+            );
         }
 
         ClinicService clinicService = clinicServiceRepository
@@ -92,9 +99,10 @@ public class AppointmentService {
 
         LocalDate date = request.appointmentDate();
 
-        if (!date.isAfter(LocalDate.now())) {
+        if (!date.isAfter(LocalDate.now(clock))) {
             throw new BusinessException(
-                    "Appointment date must be in the future");
+                    "Appointment date must be in the future",
+                    HttpStatus.BAD_REQUEST);
         }
 
         LocalTime startTime = request.startTime();
@@ -102,10 +110,11 @@ public class AppointmentService {
         LocalTime endTime = startTime.plusMinutes(
                 clinicService.getDurationMinutes());
 
-        // Prevent appointment from crossing midnight
         if (!endTime.isAfter(startTime)) {
             throw new BusinessException(
-                    "Appointment cannot extend beyond midnight");
+                    "Appointment cannot extend beyond midnight",
+                    HttpStatus.BAD_REQUEST
+            );
         }
 
         DayOfWeek dayOfWeek = date.getDayOfWeek();
@@ -169,9 +178,6 @@ public class AppointmentService {
         );
     }
 
-
-    // CANCEL APPOINTMENT
-
     @Transactional
     public AppointmentResponse cancelAppointment(
             Long appointmentId,
@@ -222,9 +228,6 @@ public class AppointmentService {
         );
     }
 
-
-    // GET PAGINATED PATIENT APPOINTMENT HISTORY
-
     @Transactional(readOnly = true)
     public Page<AppointmentResponse> getPatientAppointments(
             String patientEmail,
@@ -253,9 +256,6 @@ public class AppointmentService {
                         appointment.getCreatedAt()
                 ));
     }
-
-
-    // RESCHEDULE APPOINTMENT
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AppointmentResponse rescheduleAppointment(
@@ -291,14 +291,17 @@ public class AppointmentService {
 
         if (staff.getRole() != Role.STAFF || !staff.isActive()) {
             throw new BusinessException(
-                    "Selected staff is not available");
+                    "Selected staff is not available",
+                    HttpStatus.CONFLICT
+            );
         }
 
         LocalDate newDate = request.appointmentDate();
 
-        if (!newDate.isAfter(LocalDate.now())) {
+        if (!newDate.isAfter(LocalDate.now(clock))) {
             throw new BusinessException(
-                    "Appointment date must be in the future");
+                    "Appointment date must be in the future",
+                    HttpStatus.BAD_REQUEST);
         }
 
         LocalTime newStartTime = request.startTime();
@@ -306,10 +309,11 @@ public class AppointmentService {
         LocalTime newEndTime = newStartTime.plusMinutes(
                 appointment.getService().getDurationMinutes());
 
-        // Prevent rescheduled appointment from crossing midnight
         if (!newEndTime.isAfter(newStartTime)) {
             throw new BusinessException(
-                    "Appointment cannot extend beyond midnight");
+                    "Appointment cannot extend beyond midnight",
+                    HttpStatus.BAD_REQUEST
+            );
         }
 
         DayOfWeek dayOfWeek = newDate.getDayOfWeek();
@@ -382,9 +386,6 @@ public class AppointmentService {
         );
     }
 
-
-    // SAVE APPOINTMENT AUDIT
-
     private void saveAudit(
             Appointment appointment,
             AppointmentStatus oldStatus,
@@ -402,9 +403,6 @@ public class AppointmentService {
                 appointment.getStartTime()
         );
     }
-
-
-    // SAVE APPOINTMENT AUDIT WITH RESCHEDULE DETAILS
 
     private void saveAudit(
             Appointment appointment,

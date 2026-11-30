@@ -28,7 +28,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.stream.Collectors;
-
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -87,7 +88,7 @@ public class GlobalExceptionHandler {
             HttpServletRequest request) {
 
         return buildResponse(
-                HttpStatus.CONFLICT,
+                ex.getStatus(),
                 ex.getMessage(),
                 request.getRequestURI(),
                 Map.of()
@@ -142,6 +143,34 @@ public class GlobalExceptionHandler {
         return buildResponse(
                 HttpStatus.METHOD_NOT_ALLOWED,
                 "HTTP method not supported for this endpoint",
+                request.getRequestURI(),
+                Map.of()
+        );
+    }
+
+    // INVALID PATH VARIABLE TYPE - 400
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiErrorResponse> handleTypeMismatch(
+            MethodArgumentTypeMismatchException ex,
+            HttpServletRequest request) {
+
+        return buildResponse(
+                HttpStatus.BAD_REQUEST,
+                "Invalid parameter type",
+                request.getRequestURI(),
+                Map.of()
+        );
+    }
+
+    // UNSUPPORTED CONTENT TYPE - 415
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiErrorResponse> handleUnsupportedMediaType(
+            HttpMediaTypeNotSupportedException ex,
+            HttpServletRequest request) {
+
+        return buildResponse(
+                HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                "Unsupported content type",
                 request.getRequestURI(),
                 Map.of()
         );

@@ -11,6 +11,7 @@ import com.suryaa.slotwise.exception.ResourceNotFoundException;
 import com.suryaa.slotwise.repository.StaffAvailabilityRepository;
 import com.suryaa.slotwise.repository.UserRepository;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,7 +39,8 @@ public class StaffAvailabilityService {
 
         if (!request.endTime().isAfter(request.startTime())) {
             throw new BusinessException(
-                    "End time must be later than start time"
+                    "End time must be later than start time",
+                    HttpStatus.BAD_REQUEST
             );
         }
 
@@ -49,13 +51,15 @@ public class StaffAvailabilityService {
 
         if (staff.getRole() != Role.STAFF) {
             throw new BusinessException(
-                    "Selected user is not a staff member"
+                    "Selected user is not a staff member",
+                    HttpStatus.BAD_REQUEST
             );
         }
 
         if (!staff.isActive()) {
             throw new BusinessException(
-                    "Inactive staff cannot have availability"
+                    "Inactive staff cannot have availability",
+                    HttpStatus.CONFLICT
             );
         }
 
@@ -73,7 +77,6 @@ public class StaffAvailabilityService {
         return toResponse(saved);
     }
 
-
     // GET STAFF AVAILABILITY
 
     @Transactional(readOnly = true)
@@ -86,7 +89,9 @@ public class StaffAvailabilityService {
                 ));
 
         if (staff.getRole() != Role.STAFF || !staff.isActive()) {
-            throw new ResourceNotFoundException("Active staff not found");
+            throw new ResourceNotFoundException(
+                    "Active staff not found"
+            );
         }
 
         // Fetch only this staff member's active availability
@@ -98,7 +103,6 @@ public class StaffAvailabilityService {
                 .map(this::toResponse)
                 .toList();
     }
-
 
     // CONVERT ENTITY TO RESPONSE DTO
 

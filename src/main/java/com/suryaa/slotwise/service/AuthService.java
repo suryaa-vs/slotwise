@@ -1,6 +1,8 @@
+
 package com.suryaa.slotwise.service;
 
 import com.suryaa.slotwise.dto.AuthResponse;
+import com.suryaa.slotwise.dto.CreateStaffRequest;
 import com.suryaa.slotwise.dto.LoginRequest;
 import com.suryaa.slotwise.dto.RegisterRequest;
 import com.suryaa.slotwise.dto.UserResponse;
@@ -10,35 +12,37 @@ import com.suryaa.slotwise.exception.BusinessException;
 import com.suryaa.slotwise.repository.UserRepository;
 import com.suryaa.slotwise.security.CustomUserDetailsService;
 import com.suryaa.slotwise.security.JwtService;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.suryaa.slotwise.dto.CreateStaffRequest;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
 
 @Service
 public class AuthService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final AuthenticationManager authenticationManager;
     private final CustomUserDetailsService userDetailsService;
     private final JwtService jwtService;
+    private final Clock clock;
 
     public AuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            AuthenticationManager authenticationManager,
             CustomUserDetailsService userDetailsService,
-            JwtService jwtService) {
+            JwtService jwtService,
+            Clock clock) {
 
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
-        this.authenticationManager = authenticationManager;
         this.userDetailsService = userDetailsService;
         this.jwtService = jwtService;
+        this.clock = clock;
     }
 
     @Transactional
@@ -47,7 +51,8 @@ public class AuthService {
         String email = request.email().trim().toLowerCase();
 
         if (userRepository.existsByEmail(email)) {
-            throw new BusinessException("Email is already registered");
+            throw new BusinessException(
+                    "Email is already registered");
         }
 
         User user = new User();
@@ -69,16 +74,57 @@ public class AuthService {
         );
     }
 
+    @Transactional(noRollbackFor = BadCredentialsException.class)
     public AuthResponse login(LoginRequest request) {
 
         String email = request.email().trim().toLowerCase();
+        LocalDateTime now = LocalDateTime.now(clock);
 
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        email,
-                        request.password()
-                )
-        );
+        User user = userRepository.findByEmailWithLock(email)
+                .orElseThrow(() ->
+                        new BadCredentialsException(
+                                "Invalid email or password"));
+
+        if (!user.isActive()) {
+            throw new BadCredentialsException(
+                    "Invalid email or password");
+        }
+
+        if (user.getLockedUntil() != null) {
+
+            if (user.getLockedUntil().isAfter(now)) {
+                throw new BadCredentialsException(
+                        "Invalid email or password");
+            }
+
+            // Reset attempts after lockout expires.
+            user.setLockedUntil(null);
+            user.setFailedLoginAttempts(0);
+        }
+
+        if (!passwordEncoder.matches(
+                request.password(),
+                user.getPassword())) {
+
+            int attempts = user.getFailedLoginAttempts() + 1;
+            user.setFailedLoginAttempts(attempts);
+
+            if (attempts >= 5) {
+                user.setLockedUntil(now.plusMinutes(15));
+                user.setFailedLoginAttempts(0);
+            }
+
+            userRepository.saveAndFlush(user);
+
+            throw new BadCredentialsException(
+                    "Invalid email or password");
+        }
+
+        // Reset failed attempts after successful login.
+        user.setFailedLoginAttempts(0);
+        user.setLockedUntil(null);
+
+        userRepository.saveAndFlush(user);
 
         UserDetails userDetails =
                 userDetailsService.loadUserByUsername(email);
@@ -98,7 +144,8 @@ public class AuthService {
         String email = request.email().trim().toLowerCase();
 
         if (userRepository.existsByEmail(email)) {
-            throw new BusinessException("Email is already registered");
+            throw new BusinessException(
+                    "Email is already registered");
         }
 
         User staff = new User();
@@ -119,5 +166,4 @@ public class AuthService {
                 savedStaff.isActive()
         );
     }
-
 }

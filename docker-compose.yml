@@ -4,40 +4,48 @@ services:
     image: mysql:8.0
     container_name: slotwise-mysql
     restart: unless-stopped
+
     environment:
       MYSQL_DATABASE: slotwise_dbs
       MYSQL_USER: slotwise
-      MYSQL_PASSWORD: ${DB_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-    ports:
-      - "3306:3306"
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+
     volumes:
       - slotwise-mysql-data:/var/lib/mysql
+
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      test:
+        - CMD-SHELL
+        - mysqladmin ping -h 127.0.0.1 -u root --password="$${MYSQL_ROOT_PASSWORD}" --silent
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 30s
 
   app:
     build: .
     container_name: slotwise-app
     restart: unless-stopped
+
     depends_on:
       mysql:
         condition: service_healthy
+
     ports:
       - "8080:8080"
+
     environment:
+      SERVER_PORT: 8080
+
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/slotwise_dbs
       SPRING_DATASOURCE_USERNAME: slotwise
-      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
-      APP_JWT_SECRET: ${APP_JWT_SECRET}
-      APP_JWT_EXPIRATION: 86400000
-      APP_BOOTSTRAP_ADMIN_ENABLED: "true"
-      APP_BOOTSTRAP_ADMIN_NAME: ${ADMIN_NAME}
-      APP_BOOTSTRAP_ADMIN_EMAIL: ${ADMIN_EMAIL}
-      APP_BOOTSTRAP_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?APP_JWT_SECRET is required}
+      APP_JWT_EXPIRATION: ${APP_JWT_EXPIRATION:-86400000}
+
+      APP_BOOTSTRAP_ADMIN_ENABLED: "false"
 
 volumes:
   slotwise-mysql-data:

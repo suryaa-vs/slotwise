@@ -1,4 +1,3 @@
-
 package com.suryaa.slotwise.service;
 
 import com.suryaa.slotwise.dto.CreateAppointmentRequest;
@@ -19,6 +18,11 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import org.junit.jupiter.api.BeforeEach;
+
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -35,11 +39,23 @@ import static org.mockito.ArgumentMatchers.*;
 @ExtendWith(MockitoExtension.class)
 class AppointmentServiceTest {
 
+    @BeforeEach
+    void setUp() {
+        lenient().when(clock.getZone())
+                .thenReturn(ZoneId.of("Asia/Kolkata"));
+
+        lenient().when(clock.instant())
+                .thenReturn(Instant.now());
+    }
+
     @Mock
     private AppointmentRepository appointmentRepository;
 
     @Mock
     private StaffAvailabilityRepository staffAvailabilityRepository;
+
+    @Mock
+    private Clock clock;
 
     @Mock
     private UserRepository userRepository;
