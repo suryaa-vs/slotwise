@@ -1,5 +1,6 @@
 let currentAppointmentsPage = 0;
 const APPOINTMENTS_PAGE_SIZE = 5;
+let activeDemoOrder = null;
 
 function escapeHtml(value) {
     return String(value ?? "")
@@ -19,6 +20,10 @@ function toApiTime(timeStr) {
     return /^\d{2}:\d{2}$/.test(clean) ? `${clean}:00` : clean;
 }
 
+function formatPaiseToInr(paise) {
+    return (Number(paise ?? 0) / 100).toFixed(2);
+}
+
 function getPageMeta(data) {
     const meta = data && data.page ? data.page : data || {};
     return {
@@ -32,13 +37,33 @@ function getPageMeta(data) {
 function getStatusBadgeClass(status) {
     const s = String(status ?? "").toUpperCase();
     if (s.includes("CANCEL")) return "status-badge badge-cancelled";
+    if (s.includes("NO_SHOW")) return "status-badge badge-noshow";
     if (s.includes("COMPLET")) return "status-badge badge-completed";
+    if (s.includes("CONFIRM")) return "status-badge badge-confirmed";
     return "status-badge badge-active";
 }
 
 function canModifyAppointment(status) {
     const s = String(status ?? "").toUpperCase();
-    return !s.includes("CANCEL") && !s.includes("COMPLET");
+    return !s.includes("CANCEL") && !s.includes("COMPLET") && !s.includes("NO_SHOW");
+}
+
+function renderPaymentBadge(payment, appointmentStatus) {
+    const apptStatus = String(appointmentStatus ?? "").toUpperCase();
+    if (payment && payment.status === "PAID") {
+        const methodText = payment.paymentMethod ? ` &middot; ${escapeHtml(payment.paymentMethod)}` : "";
+        return `<span class="status-badge badge-completed">PAID &#8377;${escapeHtml(formatPaiseToInr(payment.amountPaise))}${methodText}</span>`;
+    }
+    if (payment && payment.status === "FAILED") {
+        return `<span class="status-badge badge-cancelled">FAILED</span>`;
+    }
+    if (payment && payment.status === "PENDING") {
+        return `<span class="status-badge badge-noshow">PENDING</span>`;
+    }
+    if (apptStatus === "CANCELLED" || apptStatus === "COMPLETED" || apptStatus === "NO_SHOW") {
+        return `<span class="muted">&mdash;</span>`;
+    }
+    return `<span class="muted">Unpaid</span>`;
 }
 
 function renderSlotChips(container, slots) {
@@ -67,7 +92,136 @@ function renderSlotChips(container, slots) {
     `;
 }
 
+function closeDemoPaymentModal() {
+    const modal = document.getElementById("demo-payment-modal");
+    if (modal) modal.classList.add("hidden");
+    activeDemoOrder = null;
+}
+
+function setDemoModalBusy(busy) {
+    ["demo-pay-success-btn", "demo-pay-fail-btn", "demo-pay-later-btn", "demo-pay-close-btn"]
+        .forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.disabled = busy;
+        });
+}
+
+function bindDemoPaymentModal() {
+    const modal = document.getElementById("demo-payment-modal");
+    if (!modal || modal.dataset.bound) return;
+    modal.dataset.bound = "true";
+
+    const handlePayLater = () => {
+        const order = activeDemoOrder;
+        closeDemoPaymentModal();
+        if (order) {
+            showAlert(
+                `Payment paused for Appointment #${order.appointmentId}. You can finish anytime using Complete Pay.`,
+                "success"
+            );
+            loadAppointments(currentAppointmentsPage);
+        }
+    };
+
+    document.getElementById("demo-pay-close-btn").addEventListener("click", handlePayLater);
+    document.getElementById("demo-pay-later-btn").addEventListener("click", handlePayLater);
+
+    modal.addEventListener("click", (e) => {
+        if (e.target === modal) handlePayLater();
+    });
+
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !modal.classList.contains("hidden")) {
+            handlePayLater();
+        }
+    });
+
+    const submitOutcome = async (outcome) => {
+        if (!activeDemoOrder) return;
+        const order = activeDemoOrder;
+        const selectedMethod = document.querySelector("input[name='demo-payment-method']:checked")?.value || "UPI";
+
+        clearAlert();
+        setDemoModalBusy(true);
+
+        try {
+            const result = await apiRequest(
+                `/api/payments/orders/${encodeURIComponent(order.orderRef)}/complete`,
+                {
+                    method: "POST",
+                    body: JSON.stringify({
+                        method: selectedMethod,
+                        outcome,
+                        failureReason: outcome === "FAILURE"
+                            ? "Simulated bank decline (Demo)"
+                            : null
+                    })
+                }
+            );
+
+            closeDemoPaymentModal();
+            if (result.status === "PAID") {
+                showAlert(
+                    `Demo payment verified (${result.paymentMethod}, ${result.transactionRef}). Appointment #${result.appointmentId} is now ${result.appointmentStatus}.`,
+                    "success"
+                );
+            } else {
+                showAlert(
+                    `Demo payment marked FAILED (${result.failureReason || "Declined"}). Click Retry Pay to try again.`,
+                    "error"
+                );
+            }
+            await loadAppointments(currentAppointmentsPage);
+        } catch (err) {
+            closeDemoPaymentModal();
+            showAlert(err.message, "error");
+            await loadAppointments(currentAppointmentsPage);
+        } finally {
+            setDemoModalBusy(false);
+        }
+    };
+
+    document.getElementById("demo-pay-success-btn").addEventListener("click", () => submitOutcome("SUCCESS"));
+    document.getElementById("demo-pay-fail-btn").addEventListener("click", () => submitOutcome("FAILURE"));
+}
+
+async function openDemoPaymentModal(appointmentId, triggerBtn = null, { afterBooking = false } = {}) {
+    bindDemoPaymentModal();
+    if (triggerBtn) triggerBtn.disabled = true;
+
+    try {
+        const order = await apiRequest("/api/payments/orders", {
+            method: "POST",
+            body: JSON.stringify({ appointmentId: Number(appointmentId) })
+        });
+
+        activeDemoOrder = order;
+        const summary = document.getElementById("demo-pay-summary");
+        summary.innerHTML = `
+            <div class="demo-summary-row"><span>Service</span><strong>${escapeHtml(order.serviceName)}</strong></div>
+            <div class="demo-summary-row"><span>Appointment</span><strong>#${escapeHtml(order.appointmentId)}</strong></div>
+            <div class="demo-summary-row"><span>Order Ref</span><code>${escapeHtml(order.orderRef)}</code></div>
+            <div class="demo-summary-row demo-summary-total"><span>Amount Due</span><strong>&#8377;${escapeHtml(formatPaiseToInr(order.amountPaise))}</strong></div>
+        `;
+
+        setDemoModalBusy(false);
+        document.getElementById("demo-payment-modal").classList.remove("hidden");
+    } catch (err) {
+        if (afterBooking) {
+            showAlert(
+                `Appointment #${appointmentId} booked! Couldn't open checkout right now (${err.message}). Use Pay Now to retry.`,
+                "success"
+            );
+        } else {
+            showAlert(err.message, "error");
+        }
+    } finally {
+        if (triggerBtn) triggerBtn.disabled = false;
+    }
+}
+
 async function loadPatientDashboard() {
+    bindDemoPaymentModal();
     await renderBookingForm();
     await loadAppointments(0);
 }
@@ -124,7 +278,7 @@ async function renderBookingForm() {
                     </div>
                 </div>
 
-                <button type="submit" class="btn-primary">Book Appointment</button>
+                <button type="submit" class="btn-primary">Book &amp; Pay (Demo)</button>
             </form>
         `;
 
@@ -165,13 +319,10 @@ async function renderBookingForm() {
                     body: JSON.stringify(payload)
                 });
 
-                showAlert(
-                    `Appointment #${created.id} booked for ${created.appointmentDate} at ${formatTime(created.startTime)}.`,
-                    "success"
-                );
                 document.getElementById("book-date").value = "";
                 document.getElementById("book-time").value = "";
                 await loadAppointments(0);
+                await openDemoPaymentModal(created.id, null, { afterBooking: true });
             } catch (err) {
                 showAlert(err.message, "error");
             } finally {
@@ -190,9 +341,23 @@ async function loadAppointments(page = 0) {
     listEl.innerHTML = `<p class="muted">Loading appointments...</p>`;
 
     try {
-        const data = await apiRequest(
-            `/api/appointments/my?page=${currentAppointmentsPage}&size=${APPOINTMENTS_PAGE_SIZE}&sort=appointmentDate,desc`
-        );
+        const [data, payments] = await Promise.all([
+            apiRequest(
+                `/api/appointments/my?page=${currentAppointmentsPage}&size=${APPOINTMENTS_PAGE_SIZE}&sort=appointmentDate,desc`
+            ),
+            apiRequest("/api/payments/my").catch(() => [])
+        ]);
+
+        const paymentMap = new Map();
+        if (Array.isArray(payments)) {
+            for (const p of payments) {
+                const existing = paymentMap.get(p.appointmentId);
+                if (!existing || (p.status === "PAID" && existing.status !== "PAID")) {
+                    paymentMap.set(p.appointmentId, p);
+                }
+            }
+        }
+
         const { content, number, totalPages, totalElements } = getPageMeta(data);
 
         if (content.length === 0) {
@@ -202,6 +367,15 @@ async function loadAppointments(page = 0) {
 
         const rows = content.map(a => {
             const modifiable = canModifyAppointment(a.status);
+            const payment = paymentMap.get(a.id);
+            const needsPayment = String(a.status ?? "").toUpperCase() === "BOOKED"
+                && (!payment || payment.status !== "PAID");
+            const payLabel = payment?.status === "FAILED"
+                ? "Retry Pay"
+                : payment?.status === "PENDING"
+                    ? "Complete Pay"
+                    : "Pay Now";
+
             return `
                 <tr>
                     <td>${escapeHtml(a.serviceName)}</td>
@@ -209,9 +383,13 @@ async function loadAppointments(page = 0) {
                     <td>${escapeHtml(a.appointmentDate)}</td>
                     <td>${escapeHtml(formatTime(a.startTime))} - ${escapeHtml(formatTime(a.endTime))}</td>
                     <td><span class="${getStatusBadgeClass(a.status)}">${escapeHtml(a.status)}</span></td>
+                    <td>${renderPaymentBadge(payment, a.status)}</td>
                     <td>
                         ${modifiable ? `
                             <div class="action-group">
+                                ${needsPayment ? `
+                                    <button type="button" class="btn-primary btn-sm pay-btn" data-id="${escapeHtml(a.id)}">${payLabel}</button>
+                                ` : ""}
                                 <button type="button" class="btn-secondary btn-sm reschedule-toggle-btn" data-id="${escapeHtml(a.id)}">Reschedule</button>
                                 <button type="button" class="btn-danger btn-sm cancel-btn" data-id="${escapeHtml(a.id)}">Cancel</button>
                             </div>
@@ -220,7 +398,7 @@ async function loadAppointments(page = 0) {
                 </tr>
                 ${modifiable ? `
                     <tr id="reschedule-row-${escapeHtml(a.id)}" class="hidden">
-                        <td colspan="6">
+                        <td colspan="7">
                             <form class="reschedule-form reschedule-box" data-id="${escapeHtml(a.id)}">
                                 <input type="date" name="appointmentDate" value="${escapeHtml(a.appointmentDate)}" required />
                                 <input type="time" name="startTime" value="${escapeHtml(formatTime(a.startTime))}" required />
@@ -243,6 +421,7 @@ async function loadAppointments(page = 0) {
                             <th>Date</th>
                             <th>Time</th>
                             <th>Status</th>
+                            <th>Payment</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
@@ -261,6 +440,13 @@ async function loadAppointments(page = 0) {
         });
         document.getElementById("next-page-btn").addEventListener("click", () => {
             loadAppointments(number + 1);
+        });
+
+        listEl.querySelectorAll(".pay-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                clearAlert();
+                openDemoPaymentModal(btn.dataset.id, btn);
+            });
         });
 
         listEl.querySelectorAll(".reschedule-toggle-btn").forEach(btn => {

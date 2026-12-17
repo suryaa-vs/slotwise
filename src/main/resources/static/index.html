@@ -10,15 +10,15 @@
 <header class="navbar">
     <div class="navbar-inner">
         <div class="brand">
-                <span class="brand-icon" aria-hidden="true">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="3" y="4" width="18" height="18" rx="3" />
-                        <line x1="16" y1="2" x2="16" y2="6" />
-                        <line x1="8" y1="2" x2="8" y2="6" />
-                        <line x1="3" y1="10" x2="21" y2="10" />
-                        <path d="M9 16l2 2 4-4" />
-                    </svg>
-                </span>
+            <span class="brand-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="3" />
+                    <line x1="16" y1="2" x2="16" y2="6" />
+                    <line x1="8" y1="2" x2="8" y2="6" />
+                    <line x1="3" y1="10" x2="21" y2="10" />
+                    <path d="M9 16l2 2 4-4" />
+                </svg>
+            </span>
             <div>
                 <h1>SlotWise</h1>
                 <span class="brand-subtitle">Clinic Scheduling</span>
@@ -94,6 +94,39 @@
                 <p class="muted">Track, reschedule, or cancel your booked visits.</p>
             </div>
             <div id="appointments-list">No appointments yet.</div>
+        </div>
+
+        <!-- Built-in Demo Payment Modal -->
+        <div id="demo-payment-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="demo-pay-title">
+            <div class="modal-card">
+                <div class="demo-pay-header">
+                    <div>
+                        <span class="demo-mode-pill">DEMO MODE &middot; No real money charged</span>
+                        <h3 id="demo-pay-title">SlotWise Checkout</h3>
+                    </div>
+                    <button type="button" id="demo-pay-close-btn" class="btn-secondary btn-sm" aria-label="Close checkout">Close</button>
+                </div>
+
+                <div id="demo-pay-summary" class="demo-pay-summary"></div>
+
+                <div class="demo-pay-methods">
+                    <p class="demo-pay-label">Select Demo Payment Method</p>
+                    <label class="demo-method-option">
+                        <input type="radio" name="demo-payment-method" value="UPI" checked />
+                        <span><strong>UPI (Demo)</strong> &mdash; slotwise.demo@upi</span>
+                    </label>
+                    <label class="demo-method-option">
+                        <input type="radio" name="demo-payment-method" value="CARD" />
+                        <span><strong>Card (Demo)</strong> &mdash; 4111 &bull;&bull;&bull;&bull; &bull;&bull;&bull;&bull; 1111</span>
+                    </label>
+                </div>
+
+                <div class="demo-pay-actions">
+                    <button type="button" id="demo-pay-success-btn" class="btn-primary">Simulate Success</button>
+                    <button type="button" id="demo-pay-fail-btn" class="btn-danger">Simulate Failure</button>
+                    <button type="button" id="demo-pay-later-btn" class="btn-secondary">Pay Later</button>
+                </div>
+            </div>
         </div>
     </section>
 
