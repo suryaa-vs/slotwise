@@ -1,4 +1,3 @@
-
 package com.suryaa.slotwise.security;
 
 import org.springframework.context.annotation.Bean;
@@ -40,6 +39,11 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
+                                "/",
+                                "/index.html",
+                                "/css/**",
+                                "/js/**",
+                                "/favicon.ico",
                                 "/api/health",
                                 "/api/auth/register",
                                 "/api/auth/login",
