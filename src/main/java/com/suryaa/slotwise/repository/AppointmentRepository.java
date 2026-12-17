@@ -1,4 +1,3 @@
-
 package com.suryaa.slotwise.repository;
 
 import com.suryaa.slotwise.entity.Appointment;
@@ -28,6 +27,13 @@ public interface AppointmentRepository
     @EntityGraph(attributePaths = {"staff", "service"})
     Page<Appointment> findByPatient_Id(
             Long patientId,
+            Pageable pageable
+    );
+
+    // Paginated staff assigned appointments
+    @EntityGraph(attributePaths = {"patient", "service"})
+    Page<Appointment> findByStaff_Id(
+            Long staffId,
             Pageable pageable
     );
 

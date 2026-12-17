@@ -52,6 +52,7 @@ function renderAppState() {
     const user = getCurrentUser();
     const authSection = document.getElementById("auth-section");
     const patientSection = document.getElementById("patient-section");
+    const staffSection = document.getElementById("staff-section");
     const adminSection = document.getElementById("admin-section");
     const userBar = document.getElementById("user-bar");
     const roleBadge = document.getElementById("user-role-badge");
@@ -59,6 +60,7 @@ function renderAppState() {
     if (!user) {
         authSection.classList.remove("hidden");
         patientSection.classList.add("hidden");
+        staffSection.classList.add("hidden");
         adminSection.classList.add("hidden");
         userBar.classList.add("hidden");
         roleBadge.textContent = "";
@@ -71,15 +73,22 @@ function renderAppState() {
 
     if (user.role === "ADMIN") {
         adminSection.classList.remove("hidden");
+        staffSection.classList.add("hidden");
         patientSection.classList.add("hidden");
         window.loadAdminDashboard?.();
     } else if (user.role === "PATIENT") {
         patientSection.classList.remove("hidden");
+        staffSection.classList.add("hidden");
         adminSection.classList.add("hidden");
         window.loadPatientDashboard?.();
-    } else {
-        // STAFF or unrecognized role (no dedicated dashboard endpoints yet)
+    } else if (user.role === "STAFF") {
+        staffSection.classList.remove("hidden");
         patientSection.classList.add("hidden");
+        adminSection.classList.add("hidden");
+        window.loadStaffDashboard?.();
+    } else {
+        patientSection.classList.add("hidden");
+        staffSection.classList.add("hidden");
         adminSection.classList.add("hidden");
         showAlert(`Signed in as ${user.role || "USER"}. No dashboard configured for this role yet.`, "success");
     }

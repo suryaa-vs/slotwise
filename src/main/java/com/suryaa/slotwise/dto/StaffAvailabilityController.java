@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -29,6 +30,16 @@ public class StaffAvailabilityController {
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(availabilityService.createAvailability(request));
+    }
+
+    @GetMapping("/availability/my")
+    @PreAuthorize("hasRole('STAFF')")
+    public ResponseEntity<List<StaffAvailabilityResponse>> getMyAvailability(
+            Authentication authentication) {
+
+        return ResponseEntity.ok(
+                availabilityService.getMyAvailability(authentication.getName())
+        );
     }
 
     @GetMapping("/{staffId}/availability")

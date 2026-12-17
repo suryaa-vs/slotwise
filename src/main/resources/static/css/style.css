@@ -600,3 +600,35 @@ form.reschedule-box input {
         flex-wrap: wrap;
     }
 }
+
+/* Staff Dashboard */
+.card-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+form.staff-status-form {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+}
+
+form.staff-status-form select {
+    width: auto;
+    min-width: 132px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+}
+
+.badge-confirmed {
+    background: #ccfbf1;
+    color: #0f766e;
+}
+
+.badge-noshow {
+    background: #fef3c7;
+    color: #b45309;
+}

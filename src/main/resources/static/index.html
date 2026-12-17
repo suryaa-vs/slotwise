@@ -97,6 +97,28 @@
         </div>
     </section>
 
+    <!-- Staff Dashboard -->
+    <section id="staff-section" class="hidden dashboard">
+        <div class="card">
+            <div class="card-header card-header-row">
+                <div>
+                    <h2>My Availability</h2>
+                    <p class="muted">Active weekly slots configured for your schedule.</p>
+                </div>
+                <button type="button" id="staff-refresh-btn" class="btn-secondary btn-sm">Refresh</button>
+            </div>
+            <div id="staff-availability-list">Loading your availability...</div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2>Assigned Appointments</h2>
+                <p class="muted">Review patient bookings and update appointment status.</p>
+            </div>
+            <div id="staff-appointments-list">Loading assigned appointments...</div>
+        </div>
+    </section>
+
     <!-- Admin Dashboard -->
     <section id="admin-section" class="hidden dashboard">
         <div class="card">
@@ -113,5 +135,6 @@
 <script src="/js/auth.js"></script>
 <script src="/js/patient.js"></script>
 <script src="/js/admin.js"></script>
+<script src="/js/staff.js"></script>
 </body>
 </html>

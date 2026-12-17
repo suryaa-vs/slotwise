@@ -404,6 +404,108 @@ public class AppointmentService {
         );
     }
 
+    private void validateActiveStaff(User staff) {
+        if (staff.getRole() != Role.STAFF || !staff.isActive()) {
+            throw new BusinessException(
+                    "Only active staff can access assigned appointments",
+                    HttpStatus.FORBIDDEN
+            );
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AppointmentResponse> getStaffAppointments(
+            String staffEmail,
+            Pageable pageable) {
+
+        User staff = userRepository.findByEmail(staffEmail)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Staff not found"));
+
+        validateActiveStaff(staff);
+
+        return appointmentRepository
+                .findByStaff_Id(staff.getId(), pageable)
+                .map(appointment -> new AppointmentResponse(
+                        appointment.getId(),
+                        appointment.getPatient().getId(),
+                        appointment.getPatient().getFullName(),
+                        staff.getId(),
+                        staff.getFullName(),
+                        appointment.getService().getId(),
+                        appointment.getService().getName(),
+                        appointment.getAppointmentDate(),
+                        appointment.getStartTime(),
+                        appointment.getEndTime(),
+                        appointment.getStatus(),
+                        appointment.getCreatedAt()
+                ));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public AppointmentResponse updateAppointmentStatusByStaff(
+            Long appointmentId,
+            AppointmentStatus newStatus,
+            String staffEmail) {
+
+        User staff = userRepository.findByEmail(staffEmail)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Staff not found"));
+
+        validateActiveStaff(staff);
+
+        Appointment appointment = appointmentRepository.findById(appointmentId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Appointment not found"));
+
+        if (!appointment.getStaff().getId().equals(staff.getId())) {
+            throw new ForbiddenException(
+                    "You are not allowed to update this appointment");
+        }
+
+        AppointmentStatus oldStatus = appointment.getStatus();
+
+        if (oldStatus != AppointmentStatus.BOOKED
+                && oldStatus != AppointmentStatus.CONFIRMED) {
+            throw new BusinessException(
+                    "Only booked or confirmed appointments can be updated");
+        }
+
+        if (newStatus == null || newStatus == AppointmentStatus.BOOKED) {
+            throw new BusinessException(
+                    "Invalid target status",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+
+        if (oldStatus == newStatus) {
+            throw new BusinessException(
+                    "Appointment is already " + newStatus,
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+
+        appointment.setStatus(newStatus);
+
+        Appointment saved = appointmentRepository.save(appointment);
+
+        saveAudit(saved, oldStatus, newStatus, staff);
+
+        return new AppointmentResponse(
+                saved.getId(),
+                saved.getPatient().getId(),
+                saved.getPatient().getFullName(),
+                staff.getId(),
+                staff.getFullName(),
+                saved.getService().getId(),
+                saved.getService().getName(),
+                saved.getAppointmentDate(),
+                saved.getStartTime(),
+                saved.getEndTime(),
+                saved.getStatus(),
+                saved.getCreatedAt()
+        );
+    }
     private void saveAudit(
             Appointment appointment,
             AppointmentStatus oldStatus,

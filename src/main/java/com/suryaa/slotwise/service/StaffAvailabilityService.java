@@ -104,6 +104,33 @@ public class StaffAvailabilityService {
                 .toList();
     }
 
+    // GET LOGGED-IN STAFF AVAILABILITY
+
+    @Transactional(readOnly = true)
+    public List<StaffAvailabilityResponse> getMyAvailability(
+            String staffEmail) {
+
+        User staff = userRepository.findByEmail(staffEmail)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Staff user not found"
+                ));
+
+        if (staff.getRole() != Role.STAFF || !staff.isActive()) {
+            throw new BusinessException(
+                    "Only active staff can view their availability",
+                    HttpStatus.FORBIDDEN
+            );
+        }
+
+        return availabilityRepository
+                .findByStaff_IdAndActiveTrueOrderByDayOfWeekAscStartTimeAsc(
+                        staff.getId()
+                )
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
     // CONVERT ENTITY TO RESPONSE DTO
 
     private StaffAvailabilityResponse toResponse(
